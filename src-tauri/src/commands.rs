@@ -65,6 +65,18 @@ pub fn lock_vault(session: State<'_, VaultSession>) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn reauthenticate_vault(
+    session: State<'_, VaultSession>,
+    master_password: String,
+) -> Result<(), String> {
+    let master_password = Zeroizing::new(master_password);
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    let _verified_key = Zeroizing::new(vault::unlock(&unlocked.database_path, &master_password)?);
+    Ok(())
+}
+
+#[tauri::command]
 pub fn is_unlocked(session: State<'_, VaultSession>) -> Result<bool, String> {
     let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
     Ok(guard.is_some())
@@ -78,10 +90,11 @@ pub fn add_record(
     password: String,
     website: String,
     category: String,
+    extra_fields: serde_json::Value,
 ) -> Result<VaultRecordSummary, String> {
     let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
     let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
-    vault::add_record(&unlocked.database_path, &unlocked.key, title, username, password, website, category)
+    vault::add_record(&unlocked.database_path, &unlocked.key, title, username, password, website, category, extra_fields)
 }
 
 #[tauri::command]
