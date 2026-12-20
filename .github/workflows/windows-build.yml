@@ -79,7 +79,7 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Generate platform icons
-        run: npm run tauri -- icon src-tauri/icons/icon.svg
+        run: npm run tauri -- icon src-tauri/icons/icon.svg --output src-tauri/icons
 
       - name: Build frontend
         run: npm run build
@@ -120,7 +120,9 @@ jobs:
       - name: Configure preinstalled Android SDK
         run: |
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          set +o pipefail
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
+          set -o pipefail
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             "platform-tools" \
             "platforms;android-35" \
@@ -136,7 +138,7 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Generate Android app icons
-        run: npm run tauri -- icon src-tauri/icons/icon.svg
+        run: npm run tauri -- icon src-tauri/icons/icon.svg --output src-tauri/icons
 
       - name: Initialize Tauri Android project
         run: npm run tauri android init -- --ci
