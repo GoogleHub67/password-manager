@@ -15,25 +15,25 @@ const page: CSSProperties = {
   background: "#0b1020", color: "#e8ecf7", padding: 24,
   fontFamily: "Inter, system-ui, sans-serif",
 };
-const panel: React.CSSProperties = {
+const panel: CSSProperties = {
   width: "min(100%, 760px)", background: "#141c30", border: "1px solid #293653",
   borderRadius: 18, padding: 28, boxSizing: "border-box",
   boxShadow: "0 24px 80px #0006",
 };
-const field: React.CSSProperties = {
+const field: CSSProperties = {
   width: "100%", boxSizing: "border-box", padding: "12px 14px", marginTop: 7,
   borderRadius: 9, border: "1px solid #354563", background: "#0d1527",
   color: "#f4f6ff", fontSize: 15,
 };
-const button: React.CSSProperties = {
+const button: CSSProperties = {
   padding: "11px 16px", border: 0, borderRadius: 9, cursor: "pointer",
   background: "#8172f5", color: "white", fontWeight: 700, fontSize: 14,
 };
-const secondary: React.CSSProperties = {
+const secondary: CSSProperties = {
   ...button, background: "#263550", border: "1px solid #3a4b6b",
 };
-const label: React.CSSProperties = { display: "block", marginTop: 15, color: "#bdc8df", fontSize: 13, fontWeight: 600 };
-const muted: React.CSSProperties = { color: "#9eabc5", lineHeight: 1.6, fontSize: 14 };
+const label: CSSProperties = { display: "block", marginTop: 15, color: "#bdc8df", fontSize: 13, fontWeight: 600 };
+const muted: CSSProperties = { color: "#9eabc5", lineHeight: 1.6, fontSize: 14 };
 
 export default function App() {
   const [vaultExists, setVaultExists] = useState<boolean | null>(null);
