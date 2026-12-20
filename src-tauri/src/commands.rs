@@ -156,6 +156,25 @@ pub fn get_record(session: State<'_, VaultSession>, record_id: String) -> Result
 }
 
 #[tauri::command]
+#[tauri::command]
+pub fn update_record(
+    session: State<'_, VaultSession>,
+    record_id: String,
+    title: String,
+    username: String,
+    password: String,
+    website: String,
+    category: String,
+    extra_fields: serde_json::Value,
+) -> Result<VaultRecordSummary, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::update_record(
+        &unlocked.database_path, &unlocked.key, record_id, title, username,
+        password, website, category, extra_fields,
+    )
+}
+
 pub fn delete_record(session: State<'_, VaultSession>, record_id: String) -> Result<(), String> {
     let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
     let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
