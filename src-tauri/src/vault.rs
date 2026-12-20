@@ -51,12 +51,7 @@ pub struct VaultRecordSummary {
     pub username: String,
     pub website: String,
     pub category: String,
-}
-
-#[derive(Deserialize)]
-struct VaultSummaryEnvelope {
-    version: u8,
-    record: VaultRecordSummary,
+    pub is_favorite: bool,
 }
 
 fn connect(path: &Path) -> Result<Connection, String> {
@@ -225,6 +220,7 @@ pub fn add_record(
         username: record.username,
         website: record.website,
         category: record.category,
+        is_favorite: record.extra_fields.get("favorite").and_then(serde_json::Value::as_bool).unwrap_or(false),
     })
 }
 
@@ -241,12 +237,20 @@ pub fn get_records(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<VaultRecordSu
     for row in rows {
         let (id, nonce, ciphertext) = row.map_err(|_| "A vault record could not be read".to_string())?;
         let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &record_aad(&id))?);
-        let envelope: VaultSummaryEnvelope = serde_json::from_slice(&plaintext)
+        let envelope: VaultEnvelope = serde_json::from_slice(&plaintext)
             .map_err(|_| "An encrypted vault record has an invalid format".to_string())?;
         if envelope.version != 1 || envelope.record.id != id {
             return Err("An encrypted vault record failed integrity checks".into());
         }
-        records.push(envelope.record);
+        let record = envelope.record;
+        records.push(VaultRecordSummary {
+            id: record.id,
+            title: record.title,
+            username: record.username,
+            website: record.website,
+            category: record.category,
+            is_favorite: record.extra_fields.get("favorite").and_then(serde_json::Value::as_bool).unwrap_or(false),
+        });
     }
     Ok(records)
 }
