@@ -1,210 +1,63 @@
-import { useEffect, useState, type FormEvent, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
-type VaultRecordSummary = {
-  id: string;
-  title: string;
-  username: string;
-  website: string;
-  category: string;
-};
-type VaultRecord = VaultRecordSummary & { password: string };
+type Summary = { id: string; title: string; username: string; website: string; category: string };
+type RecordData = Summary & { password: string; extraFields?: Record<string, unknown> };
+type Field = { key: string; label: string; type?: string; wide?: boolean };
+type Kind = { name: string; icon: string; description: string; fields: Field[] };
 
-const page: CSSProperties = {
-  minHeight: "100vh", display: "grid", placeItems: "center",
-  background: "#0b1020", color: "#e8ecf7", padding: 24,
-  fontFamily: "Inter, system-ui, sans-serif",
-};
-const panel: CSSProperties = {
-  width: "min(100%, 760px)", background: "#141c30", border: "1px solid #293653",
-  borderRadius: 18, padding: 28, boxSizing: "border-box",
-  boxShadow: "0 24px 80px #0006",
-};
-const field: CSSProperties = {
-  width: "100%", boxSizing: "border-box", padding: "12px 14px", marginTop: 7,
-  borderRadius: 9, border: "1px solid #354563", background: "#0d1527",
-  color: "#f4f6ff", fontSize: 15,
-};
-const button: CSSProperties = {
-  padding: "11px 16px", border: 0, borderRadius: 9, cursor: "pointer",
-  background: "#8172f5", color: "white", fontWeight: 700, fontSize: 14,
-};
-const secondary: CSSProperties = {
-  ...button, background: "#263550", border: "1px solid #3a4b6b",
-};
-const label: CSSProperties = { display: "block", marginTop: 15, color: "#bdc8df", fontSize: 13, fontWeight: 600 };
-const muted: CSSProperties = { color: "#9eabc5", lineHeight: 1.6, fontSize: 14 };
+const kinds: Kind[] = [
+  { name: "Login", icon: "↗", description: "Website and app credentials", fields: [{key:"username",label:"Username or email"},{key:"password",label:"Password",type:"password"},{key:"website",label:"Website URL",type:"url"},{key:"totp",label:"Authenticator key (TOTP)",type:"password"},{key:"notes",label:"Notes",type:"textarea",wide:true}] },
+  { name: "Secure Note", icon: "▤", description: "Private notes requiring reauthentication", fields: [{key:"content",label:"Note contents",type:"textarea",wide:true}] },
+  { name: "Card", icon: "▣", description: "Payment and billing cards", fields: [{key:"cardholder",label:"Cardholder name"},{key:"cardNumber",label:"Card number",type:"password"},{key:"brand",label:"Card network / brand"},{key:"expiryMonth",label:"Expiry month"},{key:"expiryYear",label:"Expiry year"},{key:"securityCode",label:"Security code",type:"password"},{key:"billingAddress",label:"Billing address",type:"textarea",wide:true}] },
+  { name: "Identity", icon: "◎", description: "Personal identity information", fields: [{key:"fullName",label:"Full name"},{key:"email",label:"Email",type:"email"},{key:"phone",label:"Phone number"},{key:"address",label:"Address",type:"textarea",wide:true},{key:"dateOfBirth",label:"Date of birth",type:"date"},{key:"documentNumber",label:"Document number",type:"password"}] },
+  { name: "SSH Key", icon: "⌘", description: "SSH private and public keys", fields: [{key:"host",label:"Host or server"},{key:"username",label:"SSH username"},{key:"publicKey",label:"Public key",type:"textarea",wide:true},{key:"privateKey",label:"Private key",type:"password"},{key:"passphrase",label:"Key passphrase",type:"password"},{key:"fingerprint",label:"Fingerprint"}] },
+  { name: "GPG Key", icon: "⌑", description: "OpenPGP keys and fingerprints", fields: [{key:"email",label:"Associated email",type:"email"},{key:"publicKey",label:"Public key",type:"textarea",wide:true},{key:"privateKey",label:"Private key",type:"password"},{key:"fingerprint",label:"Fingerprint"},{key:"expiresAt",label:"Expiry date",type:"date"}] },
+  { name: "API Credential", icon: "{ }", description: "API keys, tokens and endpoints", fields: [{key:"provider",label:"Provider or service"},{key:"baseUrl",label:"Base URL",type:"url"},{key:"apiKey",label:"API key",type:"password"},{key:"token",label:"Access token",type:"password"},{key:"scopes",label:"Scopes or permissions"},{key:"expiresAt",label:"Expiry date",type:"date"}] },
+  { name: "Wi-Fi", icon: "⌁", description: "Wireless network credentials", fields: [{key:"networkName",label:"Network name (SSID)"},{key:"password",label:"Network password",type:"password"},{key:"security",label:"Security type"},{key:"notes",label:"Notes",type:"textarea",wide:true}] },
+  { name: "Software Licence", icon: "▧", description: "Product keys and licence details", fields: [{key:"product",label:"Product name"},{key:"licenseKey",label:"Licence key",type:"password"},{key:"version",label:"Version"},{key:"purchaseDate",label:"Purchase date",type:"date"},{key:"expiryDate",label:"Expiry date",type:"date"}] },
+  { name: "Database", icon: "▤", description: "Database connection credentials", fields: [{key:"engine",label:"Database engine"},{key:"host",label:"Host"},{key:"port",label:"Port"},{key:"database",label:"Database name"},{key:"username",label:"Username"},{key:"password",label:"Password",type:"password"},{key:"connectionString",label:"Connection string",type:"password",wide:true}] },
+  { name: "Certificate", icon: "◇", description: "Certificates and private keys", fields: [{key:"subject",label:"Subject"},{key:"issuer",label:"Issuer"},{key:"fingerprint",label:"Fingerprint"},{key:"expiresAt",label:"Expiry date",type:"date"},{key:"certificate",label:"Certificate",type:"textarea",wide:true},{key:"privateKey",label:"Private key",type:"password"}] },
+];
+const secretKey = (key: string) => /password|secret|private|token|apiKey|securityCode|licenseKey|connectionString|documentNumber/i.test(key);
 
 export default function App() {
-  const [vaultExists, setVaultExists] = useState<boolean | null>(null);
-  const [unlocked, setUnlocked] = useState(false);
-  const [masterPassword, setMasterPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [records, setRecords] = useState<VaultRecordSummary[]>([]);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [showAdd, setShowAdd] = useState(false);
-  const [selected, setSelected] = useState<VaultRecord | null>(null);
-  const [reveal, setReveal] = useState(false);
-  const [title, setTitle] = useState("");
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [website, setWebsite] = useState("");
-  const [category, setCategory] = useState("Login");
+  const [exists,setExists]=useState<boolean|null>(null), [unlocked,setUnlocked]=useState(false);
+  const [master,setMaster]=useState(""), [confirm,setConfirm]=useState("");
+  const [records,setRecords]=useState<Summary[]>([]), [selected,setSelected]=useState<RecordData|null>(null);
+  const [filter,setFilter]=useState("All Items"), [query,setQuery]=useState(""), [theme,setTheme]=useState<"dark"|"light">("dark");
+  const [showAdd,setShowAdd]=useState(false), [kind,setKind]=useState("Login"), [title,setTitle]=useState("");
+  const [values,setValues]=useState<Record<string,string>>({}), [reveal,setReveal]=useState<Record<string,boolean>>({});
+  const [pending,setPending]=useState(""), [reauth,setReauth]=useState("");
+  const [error,setError]=useState(""), [busy,setBusy]=useState(false);
+  useEffect(()=>{invoke<boolean>("vault_exists").then(setExists).catch(e=>setError(String(e)));},[]);
+  async function refresh(){setRecords(await invoke<Summary[]>("get_records"));}
+  async function authenticate(e:FormEvent){e.preventDefault();setError("");if(!exists&&master!==confirm){setError("The master passwords do not match.");return;}setBusy(true);try{if(exists)await invoke("unlock_vault",{masterPassword:master});else{await invoke("create_vault",{masterPassword:master});setExists(true);}setMaster("");setConfirm("");await refresh();setUnlocked(true);}catch(e){setError(String(e));}finally{setBusy(false);}}
+  async function openRecord(r:Summary){if(r.category==="Secure Note"){setPending(r.id);setReauth("");return;}await loadRecord(r.id);}
+  async function loadRecord(id:string){try{setSelected(await invoke<RecordData>("get_record",{recordId:id}));setReveal({});setError("");}catch(e){setError(String(e));}}
+  async function verifyNote(e:FormEvent){e.preventDefault();setBusy(true);setError("");try{await invoke("reauthenticate_vault",{masterPassword:reauth});await loadRecord(pending);setPending("");setReauth("");}catch(e){setError(String(e));}finally{setBusy(false);}}
+  async function lock(){try{await invoke("lock_vault");setUnlocked(false);setRecords([]);setSelected(null);setPending("");}catch(e){setError(String(e));}}
+  function reset(){setShowAdd(false);setTitle("");setValues({});setKind("Login");}
+  async function save(e:FormEvent){e.preventDefault();setBusy(true);setError("");try{const extraFields=Object.fromEntries(Object.entries(values).filter(([k])=>!["username","password","website"].includes(k)));await invoke("add_record",{title,username:values.username??values.email??"",password:values.password??"",website:values.website??values.baseUrl??"",category:kind,extraFields});reset();await refresh();}catch(e){setError(String(e));}finally{setBusy(false);}}
+  async function remove(id:string){if(!window.confirm("Permanently delete this vault item?"))return;try{await invoke("delete_record",{recordId:id});setSelected(null);await refresh();}catch(e){setError(String(e));}}
+  const shown=useMemo(()=>records.filter(r=>(filter==="All Items"||r.category===filter)&&[r.title,r.username,r.website,r.category].join(" ").toLowerCase().includes(query.toLowerCase())),[records,filter,query]);
+  const activeKind=kinds.find(k=>k.name===kind)??kinds[0];
+  if(exists===null)return <main className="auth-screen"><section className="auth-card"><Brand/><p className="muted">Connecting to the local vault engine…</p>{error&&<p className="error-text">{error}</p>}</section></main>;
+  if(!unlocked)return <main className="auth-screen"><section className="auth-card"><Brand/><div className="eyebrow">LOCAL · ENCRYPTED · PRIVATE</div><h1>{exists?"Welcome back":"Create your vault"}</h1><p className="muted">{exists?"Unlock your encrypted vault to access your items.":"Create a master password to protect your local vault."}</p><form className="stack-form" onSubmit={authenticate}><label>Master password<input type="password" autoComplete="current-password" minLength={12} required value={master} onChange={e=>setMaster(e.target.value)}/></label>{!exists&&<label>Confirm master password<input type="password" autoComplete="new-password" minLength={12} required value={confirm} onChange={e=>setConfirm(e.target.value)}/></label>}{error&&<p className="error-text">{error}</p>}<button className="button primary full" disabled={busy}>{busy?"Please wait…":exists?"Unlock vault":"Create encrypted vault"}</button></form>{!exists&&<p className="fine-print">No recovery mechanism is implemented yet. Use test data only.</p>}</section></main>;
 
-  useEffect(() => {
-    invoke<boolean>("vault_exists")
-      .then(setVaultExists)
-      .catch((reason: unknown) => setError(String(reason)));
-  }, []);
-
-  async function refreshRecords() {
-    const result = await invoke<VaultRecordSummary[]>("get_records");
-    setRecords(result);
-  }
-
-  async function authenticate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
-    if (!vaultExists && masterPassword !== confirmPassword) {
-      setError("The master passwords do not match.");
-      return;
-    }
-    setBusy(true);
-    try {
-      if (vaultExists) {
-        await invoke("unlock_vault", { masterPassword });
-      } else {
-        await invoke("create_vault", { masterPassword });
-        setVaultExists(true);
-      }
-      setMasterPassword("");
-      setConfirmPassword("");
-      await refreshRecords();
-      setUnlocked(true);
-    } catch (reason) {
-      setError(String(reason));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function openRecord(recordId: string) {
-    setError("");
-    try {
-      const record = await invoke<VaultRecord>("get_record", { recordId });
-      setSelected(record);
-      setReveal(false);
-    } catch (reason) {
-      setError(String(reason));
-    }
-  }
-
-  async function lock() {
-    try {
-      await invoke("lock_vault");
-      setUnlocked(false);
-      setRecords([]);
-      setSelected(null);
-      setReveal(false);
-    } catch (reason) {
-      setError(String(reason));
-    }
-  }
-
-  async function saveRecord(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
-    setBusy(true);
-    try {
-      await invoke("add_record", { title, username, password, website, category });
-      setTitle(""); setUsername(""); setPassword(""); setWebsite("");
-      setCategory("Login"); setShowAdd(false);
-      await refreshRecords();
-    } catch (reason) {
-      setError(String(reason));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function removeRecord(id: string) {
-    if (!window.confirm("Permanently delete this vault item?")) return;
-    try {
-      await invoke("delete_record", { recordId: id });
-      setSelected(null);
-      setReveal(false);
-      await refreshRecords();
-    } catch (reason) {
-      setError(String(reason));
-    }
-  }
-
-  if (vaultExists === null) {
-    return <main style={page}><section style={panel}><h1>MasterKey</h1><p style={muted}>Connecting to the local vault engine…</p>{error && <p role="alert">{error}</p>}</section></main>;
-  }
-
-  if (!unlocked) {
-    return (
-      <main style={page}>
-        <section style={{ ...panel, maxWidth: 440 }}>
-          <div style={{ fontSize: 13, color: "#a99fff", letterSpacing: 2, fontWeight: 800 }}>MASTERKEY · LOCAL VAULT</div>
-          <h1 style={{ fontSize: 32, marginBottom: 8 }}>{vaultExists ? "Unlock your vault" : "Create your vault"}</h1>
-          <p style={muted}>{vaultExists ? "Your encrypted vault is stored locally on this device." : "Create a master password to generate and protect your local vault encryption key."}</p>
-          <form onSubmit={authenticate}>
-            <label style={label}>Master password<input style={field} type="password" autoComplete="current-password" minLength={12} required value={masterPassword} onChange={(event) => setMasterPassword(event.target.value)} /></label>
-            {!vaultExists && <label style={label}>Confirm master password<input style={field} type="password" autoComplete="new-password" minLength={12} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>}
-            {error && <p role="alert" style={{ color: "#ff9caa", fontSize: 13 }}>{error}</p>}
-            <button style={{ ...button, width: "100%", marginTop: 22 }} disabled={busy}>{busy ? "Please wait…" : vaultExists ? "Unlock vault" : "Create encrypted vault"}</button>
-          </form>
-          {!vaultExists && <p style={{ ...muted, fontSize: 12, marginTop: 18 }}>Keep your master password safe. There is no password reset that can decrypt a vault if the password is lost. Recovery options are not implemented yet.</p>}
-        </section>
-      </main>
-    );
-  }
-
-  return (
-    <main style={{ ...page, display: "block", padding: "32px max(20px, calc((100vw - 900px) / 2))" }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, marginBottom: 28 }}>
-        <div><div style={{ color: "#a99fff", fontSize: 12, fontWeight: 800, letterSpacing: 2 }}>MASTERKEY</div><h1 style={{ margin: "5px 0" }}>Your vault</h1><p style={{ ...muted, margin: 0 }}>Encrypted local storage · {records.length} item{records.length === 1 ? "" : "s"}</p></div>
-        <button style={secondary} onClick={lock}>Lock vault</button>
-      </header>
-      <section style={panel}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <div><h2 style={{ margin: 0 }}>Vault items</h2><p style={muted}>Secrets are encrypted before they are written to SQLite.</p></div>
-          <button style={button} onClick={() => setShowAdd(true)}>＋ New item</button>
-        </div>
-        {error && <p role="alert" style={{ color: "#ff9caa" }}>{error}</p>}
-        {records.length === 0 ? <p style={muted}>Your vault is empty. Add your first item.</p> : records.map((record) => (
-          <button key={record.id} onClick={() => void openRecord(record.id)} style={{ display: "flex", width: "100%", textAlign: "left", justifyContent: "space-between", gap: 12, alignItems: "center", padding: 15, marginTop: 10, borderRadius: 10, border: "1px solid #293653", background: "#0d1527", color: "inherit", cursor: "pointer" }}>
-            <span><strong>{record.title}</strong><span style={{ display: "block", color: "#9eabc5", fontSize: 13, marginTop: 4 }}>{record.username || "No username"} · {record.website || "No website"}</span></span>
-            <span style={{ color: "#a99fff", fontSize: 12 }}>{record.category}</span>
-          </button>
-        ))}
-      </section>
-      <p style={{ ...muted, fontSize: 12, marginTop: 18 }}>Development build: record contents are authenticated-encrypted, but the SQLite database itself and some filesystem metadata are not encrypted. This is not yet independently security-audited.</p>
-
-      {showAdd && <div style={{ position: "fixed", inset: 0, background: "#000a", display: "grid", placeItems: "center", padding: 20 }}>
-        <form onSubmit={saveRecord} style={{ ...panel, maxWidth: 520, maxHeight: "90vh", overflow: "auto" }}>
-          <h2 style={{ marginTop: 0 }}>New vault item</h2>
-          <label style={label}>Title<input style={field} required value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-          <label style={label}>Username<input style={field} value={username} onChange={(event) => setUsername(event.target.value)} /></label>
-          <label style={label}>Password<input style={field} type="password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-          <label style={label}>Website<input style={field} value={website} onChange={(event) => setWebsite(event.target.value)} /></label>
-          <label style={label}>Category<select style={field} value={category} onChange={(event) => setCategory(event.target.value)}><option>Login</option><option>Wi-Fi</option><option>Licence</option><option>Note</option></select></label>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 22 }}><button type="button" style={secondary} onClick={() => { setShowAdd(false); setTitle(""); setUsername(""); setPassword(""); setWebsite(""); setCategory("Login"); }}>Cancel</button><button style={button} disabled={busy}>{busy ? "Encrypting…" : "Save encrypted item"}</button></div>
-        </form>
-      </div>}
-
-      {selected && <div style={{ position: "fixed", inset: 0, background: "#000a", display: "grid", placeItems: "center", padding: 20 }}>
-        <section style={{ ...panel, maxWidth: 520 }}>
-          <h2 style={{ marginTop: 0 }}>{selected.title}</h2>
-          <p style={muted}>{selected.category} · {selected.website}</p>
-          <div style={{ marginTop: 18 }}><small style={muted}>Username</small><div>{selected.username || "Not set"}</div></div>
-          <div style={{ marginTop: 18 }}><small style={muted}>Password</small><div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}><code>{reveal ? selected.password : "••••••••••••"}</code><button style={secondary} onClick={() => setReveal(!reveal)}>{reveal ? "Hide" : "Reveal"}</button></div></div>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 28 }}><button style={secondary} onClick={() => setSelected(null)}>Close</button><button style={{ ...button, background: "#a33c54" }} onClick={() => removeRecord(selected.id)}>Delete item</button></div>
-        </section>
-      </div>}
+  return <div className={"app-shell "+theme}>
+    <aside className="sidebar"><Brand/><button className="button primary new-item" onClick={()=>setShowAdd(true)}>＋ <span>New item</span></button><div className="nav-label">VAULT</div><button className={"nav-item "+(filter==="All Items"?"active":"")} onClick={()=>{setFilter("All Items");setSelected(null);}}><span className="nav-icon">▦</span>All items<span className="nav-count">{records.length}</span></button><div className="nav-label category-label">CATEGORIES</div><nav className="category-nav">{kinds.map(k=><button key={k.name} className={"nav-item "+(filter===k.name?"active":"")} onClick={()=>{setFilter(k.name);setSelected(null);}}><span className="nav-icon">{k.icon}</span>{k.name}<span className="nav-count">{records.filter(r=>r.category===k.name).length||""}</span></button>)}</nav><div className="sidebar-footer"><div className="local-status"><span className="status-dot"/>Stored locally</div><button className="nav-item" onClick={()=>setTheme(theme==="dark"?"light":"dark")}><span className="nav-icon">{theme==="dark"?"☼":"☾"}</span>{theme==="dark"?"Light appearance":"Dark appearance"}</button><button className="nav-item" onClick={()=>void lock()}><span className="nav-icon">▣</span>Lock vault</button><small>MasterKey · 1.0.0 · Development build</small></div></aside>
+    <main className="main-area"><header className="topbar"><div className="breadcrumbs">Vault <span>/</span> <strong>{filter}</strong></div><div className="top-actions"><span className="encrypted-indicator"><span className="status-dot"/>Encrypted vault</span><button className="avatar" onClick={()=>void lock()} title="Lock vault">MK</button></div></header>
+      <div className="content-layout"><section className="list-pane"><div className="page-heading"><div><div className="eyebrow">YOUR PRIVATE STORAGE</div><h1>{filter}</h1><p className="subheading">{shown.length} {shown.length===1?"item":"items"} in this view</p></div><button className="button primary mobile-new" onClick={()=>setShowAdd(true)}>＋ New</button></div>
+        <label className="search-box"><span>⌕</span><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search your vault…"/></label>{error&&<p className="inline-error">{error}</p>}
+        {shown.length===0?<div className="empty-state"><div className="empty-icon">⌕</div><h2>{query?"No matching items":"Nothing here yet"}</h2><p>{query?"Try another search term or category.":"Add an item to start building your encrypted vault."}</p>{!query&&<button className="button secondary" onClick={()=>setShowAdd(true)}>Create your first item</button>}</div>:<div className="item-list">{shown.map(r=>{const k=kinds.find(x=>x.name===r.category);return <button key={r.id} className={"item-row "+(selected?.id===r.id?"selected":"")} onClick={()=>void openRecord(r)}><span className="item-icon">{k?.icon??"◇"}</span><span className="item-copy"><strong>{r.title}</strong><small>{r.username||r.website||k?.description||r.category}</small></span><span className="item-type">{r.category}</span></button>;})}</div>}
+        <p className="development-note">Development build. Record contents are encrypted before storage, but database metadata remains visible. Not independently audited; do not store real credentials.</p></section>
+        <aside className="detail-pane">{selected?<><div className="detail-header"><div className="detail-type">{kinds.find(k=>k.name===selected.category)?.icon??"◇"} <span>{selected.category}</span></div><button className="icon-button" onClick={()=>setSelected(null)}>×</button></div><h2 className="detail-title">{selected.title}</h2><p className="detail-subtitle">{selected.website||"Encrypted vault item"}</p><div className="detail-fields">{selected.username&&<DetailField label="Username" value={selected.username}/ >}{selected.password&&<DetailSecret label="Password" value={selected.password} reveal={!!reveal.password} toggle={()=>setReveal(v=>({...v,password:!v.password}))}/ >}{Object.entries(selected.extraFields??{}).map(([key,val])=>{const text=typeof val==="string"?val:JSON.stringify(val);if(!text)return null;return secretKey(key)?<DetailSecret key={key} label={key.replace(/([A-Z])/g," $1")} value={text} reveal={!!reveal[key]} toggle={()=>setReveal(v=>({...v,[key]:!v[key]}))}/>:<DetailField key={key} label={key.replace(/([A-Z])/g," $1")} value={text}/>;})}</div>{selected.category==="Secure Note"&&<div className="reauth-note">Opened after master-password reauthentication.</div>}<button className="button danger detail-delete" onClick={()=>void remove(selected.id)}>Delete item</button></>:<div className="detail-placeholder"><div className="placeholder-mark">M</div><h2>Your vault, organized.</h2><p>Select an item to view its details, or create a new item to get started.</p><div className="privacy-callout"><span>◇</span><div><strong>Encrypted by default</strong><small>Secret fields are encrypted before local storage.</small></div></div></div>}</aside></div>
     </main>
-  );
+    {showAdd&&<div className="modal-backdrop"><section className="modal item-modal" role="dialog" aria-modal="true"><div className="modal-heading"><div><div className="eyebrow">ADD TO YOUR VAULT</div><h2>New item</h2></div><button className="icon-button" onClick={reset}>×</button></div><form onSubmit={save}><label className="form-field">Item type<select value={kind} onChange={e=>{setKind(e.target.value);setValues({});}}><optgroup label="Common">{kinds.slice(0,4).map(k=><option key={k.name}>{k.name}</option>)}</optgroup><optgroup label="Developer & infrastructure">{kinds.slice(4).map(k=><option key={k.name}>{k.name}</option>)}</optgroup></select></label><div className="type-description"><span>{activeKind.icon}</span>{activeKind.description}</div><label className="form-field">Item name<input required maxLength={120} value={title} onChange={e=>setTitle(e.target.value)} placeholder="Give this item a name"/></label><div className="form-grid">{activeKind.fields.map(f=><label key={f.key} className={"form-field "+(f.wide?"wide":"")}>{f.label}{f.type==="textarea"?<textarea rows={4} value={values[f.key]??""} onChange={e=>setValues(v=>({...v,[f.key]:e.target.value}))}/>:<input type={f.type??"text"} value={values[f.key]??""} onChange={e=>setValues(v=>({...v,[f.key]:e.target.value}))}/>}</label>)}</div>{error&&<p className="inline-error">{error}</p>}<div className="modal-actions"><button type="button" className="button secondary" onClick={reset}>Cancel</button><button className="button primary" disabled={busy||!title.trim()}>{busy?"Encrypting…":"Save encrypted item"}</button></div></form></section></div>}
+    {pending&&<div className="modal-backdrop"><section className="modal reauth-modal" role="dialog" aria-modal="true"><div className="modal-heading"><div><div className="eyebrow">ADDITIONAL PROTECTION</div><h2>Unlock secure note</h2></div><button className="icon-button" onClick={()=>setPending("")}>×</button></div><p className="muted">Enter your master password again to open this secure note.</p><form className="stack-form" onSubmit={verifyNote}><label>Master password<input type="password" autoFocus required value={reauth} onChange={e=>setReauth(e.target.value)}/></label>{error&&<p className="error-text">{error}</p>}<div className="modal-actions"><button type="button" className="button secondary" onClick={()=>setPending("")}>Cancel</button><button className="button primary" disabled={busy}>{busy?"Verifying…":"Verify and open"}</button></div></form></section></div>}
+  </div>;
 }
+function Brand(){return <div className="brand"><div className="brand-mark">M</div><div><strong>MasterKey</strong><small>YOUR PRIVATE VAULT</small></div></div>;}
+function DetailField({label,value}:{label:string;value:string}){return <div className="detail-field"><small>{label}</small><strong>{value}</strong></div>;}
+function DetailSecret({label,value,reveal,toggle}:{label:string;value:string;reveal:boolean;toggle:()=>void}){return <div className="detail-field"><small>{label}</small><div className="secret-value"><strong>{reveal?value:"••••••••••••"}</strong><button className="text-action" onClick={toggle}>{reveal?"Hide":"Reveal"}</button></div></div>;}
