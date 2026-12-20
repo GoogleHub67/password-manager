@@ -27,6 +27,7 @@ pub fn vault_exists(app: AppHandle) -> Result<bool, String> {
 
 #[tauri::command]
 pub fn create_vault(app: AppHandle, session: State<'_, VaultSession>, master_password: String) -> Result<(), String> {
+    let master_password = Zeroizing::new(master_password);
     if master_password.chars().count() < 12 {
         return Err("The master password must contain at least 12 characters".into());
     }
@@ -45,6 +46,7 @@ pub fn create_vault(app: AppHandle, session: State<'_, VaultSession>, master_pas
 
 #[tauri::command]
 pub fn unlock_vault(app: AppHandle, session: State<'_, VaultSession>, master_password: String) -> Result<(), String> {
+    let master_password = Zeroizing::new(master_password);
     let mut guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
     if guard.is_some() {
         return Ok(());
