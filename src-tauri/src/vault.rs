@@ -849,6 +849,4 @@ mod tests {
         assert_eq!(hashes[0].1.as_str(), "5BAA6");
         assert!(!hashes[0].1.contains("password"));
     }
-
-
 }
