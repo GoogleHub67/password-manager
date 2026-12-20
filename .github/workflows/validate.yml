@@ -28,6 +28,10 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          # GitHub's synthetic PR merge ref can be temporarily unavailable.
+          # Validate the exact PR head instead; push events use github.sha.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Install Tauri Linux dependencies
         run: |
