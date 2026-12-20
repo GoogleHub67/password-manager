@@ -359,4 +359,30 @@ mod tests {
         assert!(!bytes.windows(b"distinctive-secret".len()).any(|w| w == b"distinctive-secret"));
         assert!(!bytes.windows(b"DistinctiveTitle".len()).any(|w| w == b"DistinctiveTitle"));
     }
+    #[test]
+    fn record_update_reencrypts_and_preserves_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "a sufficiently long update test passphrase").unwrap();
+        let saved = add_record(
+            &path, &key, "Old title".into(), "old-user".into(),
+            "old-secret".into(), "old.example".into(), "Login".into(),
+            serde_json::json!({"notes":"old note"}),
+        ).unwrap();
+
+        let updated = update_record(
+            &path, &key, saved.id.clone(), "New title".into(), "new-user".into(),
+            "new-secret".into(), "new.example".into(), "Login".into(),
+            serde_json::json!({"notes":"updated note"}),
+        ).unwrap();
+
+        assert_eq!(updated.id, saved.id);
+        assert_eq!(updated.title, "New title");
+        let loaded = get_record(&path, &key, &saved.id).unwrap();
+        assert_eq!(loaded.username, "new-user");
+        assert_eq!(loaded.password.as_str(), "new-secret");
+        assert_eq!(loaded.website, "new.example");
+        assert_eq!(loaded.extra_fields["notes"], "updated note");
+    }
+
 }
