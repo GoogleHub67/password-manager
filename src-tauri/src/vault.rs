@@ -204,6 +204,7 @@ pub fn add_record(
     extra_fields: serde_json::Value,
 ) -> Result<VaultRecordSummary, String> {
     if title.trim().is_empty() { return Err("An item title is required".into()); }
+    let favorite = extra_fields.get("favorite").and_then(serde_json::Value::as_bool).unwrap_or(false);
     let record = VaultRecord {
         id: uuid::Uuid::new_v4().to_string(),
         title,
