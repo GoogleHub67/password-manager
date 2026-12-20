@@ -1,4 +1,4 @@
-name: Cross-platform desktop builds
+name: Windows, Linux and Android builds
 
 on:
   push:
@@ -14,11 +14,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-build-${{ github.ref }}
+  group: platform-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
+  desktop:
     name: Build on ${{ matrix.name }}
     strategy:
       fail-fast: false
@@ -35,11 +35,6 @@ jobs:
               src-tauri/target/release/bundle/deb/*.deb
               src-tauri/target/release/bundle/rpm/*.rpm
               src-tauri/target/release/bundle/appimage/*.AppImage
-          - name: macOS
-            os: macos-latest
-            artifact-path: |
-              src-tauri/target/release/bundle/dmg/*.dmg
-              src-tauri/target/release/bundle/macos/*.app
 
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -94,5 +89,63 @@ jobs:
         with:
           name: masterkey-${{ matrix.name }}-${{ github.run_number }}
           path: ${{ matrix.artifact-path }}
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    name: Build Android APK and AAB
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.2.12479018"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Set up stable Rust with Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Initialize Tauri Android project
+        run: npm run tauri android init -- --ci
+
+      - name: Build Android packages
+        run: npm run tauri android build
+
+      - name: Upload Android packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: masterkey-Android-${{ github.run_number }}
+          path: |
+            src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+            src-tauri/gen/android/app/build/outputs/bundle/**/*.aab
           if-no-files-found: error
           retention-days: 14
