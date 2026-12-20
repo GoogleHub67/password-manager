@@ -742,7 +742,9 @@ mod tests {
         ).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         assert!(!bytes.windows(b"distinctive-secret".len()).any(|w| w == b"distinctive-secret"));
-        assert!(!bytes.windows(b"DistinctiveTitle".len()).any(|w| w == b"DistinctiveTitle"));
+        assert!(!bytes
+            .windows(b"DistinctiveTitle".len())
+            .any(|w| w == b"DistinctiveTitle"));
     }
     #[test]
     fn record_update_reencrypts_and_preserves_identity() {
@@ -750,16 +752,29 @@ mod tests {
         let path = directory.path().join("vault.sqlite3");
         let key = create(&path, "a sufficiently long update test passphrase").unwrap();
         let saved = add_record(
-            &path, &key, "Old title".into(), "old-user".into(),
-            "old-secret".into(), "old.example".into(), "Login".into(),
+            &path,
+            &key,
+            "Old title".into(),
+            "old-user".into(),
+            "old-secret".into(),
+            "old.example".into(),
+            "Login".into(),
             serde_json::json!({"notes":"old note"}),
-        ).unwrap();
+        )
+        .unwrap();
 
         let updated = update_record(
-            &path, &key, saved.id.clone(), "New title".into(), "new-user".into(),
-            "new-secret".into(), "new.example".into(), "Login".into(),
+            &path,
+            &key,
+            saved.id.clone(),
+            "New title".into(),
+            "new-user".into(),
+            "new-secret".into(),
+            "new.example".into(),
+            "Login".into(),
             serde_json::json!({"notes":"updated note"}),
-        ).unwrap();
+        )
+        .unwrap();
 
         assert_eq!(updated.id, saved.id);
         assert_eq!(updated.title, "New title");
@@ -769,21 +784,35 @@ mod tests {
         assert_eq!(loaded.website, "new.example");
         assert_eq!(loaded.extra_fields["notes"], "updated note");
     }
- 
+
     #[test]
     fn item_history_preserves_encrypted_versions_and_restore_is_reversible() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("vault.sqlite3");
         let key = create(&path, "a sufficiently long history test passphrase").unwrap();
         let saved = add_record(
-            &path, &key, "Original".into(), "old-user".into(), "old-secret".into(),
-            "old.example".into(), "Login".into(), serde_json::json!({"notes":"first"}),
-        ).unwrap();
+            &path,
+            &key,
+            "Original".into(),
+            "old-user".into(),
+            "old-secret".into(),
+            "old.example".into(),
+            "Login".into(),
+            serde_json::json!({"notes":"first"}),
+        )
+        .unwrap();
         update_record(
-            &path, &key, saved.id.clone(), "Updated".into(), "new-user".into(),
-            "new-secret".into(), "new.example".into(), "Login".into(),
+            &path,
+            &key,
+            saved.id.clone(),
+            "Updated".into(),
+            "new-user".into(),
+            "new-secret".into(),
+            "new.example".into(),
+            "Login".into(),
             serde_json::json!({"notes":"second"}),
-        ).unwrap();
+        )
+        .unwrap();
         let history = get_record_history(&path, &key, &saved.id).unwrap();
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].title, "Original");
@@ -808,9 +837,16 @@ mod tests {
         let new_password = "new sufficiently long passphrase";
         let key = create(&path, old_password).unwrap();
         let saved = add_record(
-            &path, &key, "Account".into(), "user".into(),
-            "secret".into(), "example.test".into(), "Login".into(), serde_json::json!({}),
-        ).unwrap();
+            &path,
+            &key,
+            "Account".into(),
+            "user".into(),
+            "secret".into(),
+            "example.test".into(),
+            "Login".into(),
+            serde_json::json!({}),
+        )
+        .unwrap();
 
         change_master_password(&path, &key, new_password).unwrap();
 
@@ -826,14 +862,47 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("vault.sqlite3");
         let key = create(&path, "a sufficiently long health test passphrase").unwrap();
-        add_record(&path,&key,"Weak".into(),"one".into(),"short".into(),"one.test".into(),"Login".into(),serde_json::json!({})).unwrap();
-        add_record(&path,&key,"Reuse A".into(),"two".into(),"a-long-shared-password".into(),"two.test".into(),"Login".into(),serde_json::json!({})).unwrap();
-        add_record(&path,&key,"Reuse B".into(),"three".into(),"a-long-shared-password".into(),"three.test".into(),"Login".into(),serde_json::json!({})).unwrap();
-        let report = password_health(&path,&key).unwrap();
-        assert_eq!(report.checked,3); assert_eq!(report.weak.len(),1); assert_eq!(report.weak[0].title,"Weak");
-        assert_eq!(report.reused.len(),2);
-        let encoded=serde_json::to_string(&report).unwrap();
-        assert!(!encoded.contains("a-long-shared-password")); assert!(!encoded.contains("short"));
+        add_record(
+            &path,
+            &key,
+            "Weak".into(),
+            "one".into(),
+            "short".into(),
+            "one.test".into(),
+            "Login".into(),
+            serde_json::json!({}),
+        )
+        .unwrap();
+        add_record(
+            &path,
+            &key,
+            "Reuse A".into(),
+            "two".into(),
+            "a-long-shared-password".into(),
+            "two.test".into(),
+            "Login".into(),
+            serde_json::json!({}),
+        )
+        .unwrap();
+        add_record(
+            &path,
+            &key,
+            "Reuse B".into(),
+            "three".into(),
+            "a-long-shared-password".into(),
+            "three.test".into(),
+            "Login".into(),
+            serde_json::json!({}),
+        )
+        .unwrap();
+        let report = password_health(&path, &key).unwrap();
+        assert_eq!(report.checked, 3);
+        assert_eq!(report.weak.len(), 1);
+        assert_eq!(report.weak[0].title, "Weak");
+        assert_eq!(report.reused.len(), 2);
+        let encoded = serde_json::to_string(&report).unwrap();
+        assert!(!encoded.contains("a-long-shared-password"));
+        assert!(!encoded.contains("short"));
     }
 
     #[test]
@@ -841,8 +910,17 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("vault.sqlite3");
         let key = create(&path, "a sufficiently long breach test passphrase").unwrap();
-        let saved = add_record(&path, &key, "Test login".into(), "user".into(), "password".into(),
-            "example.test".into(), "Login".into(), serde_json::json!({})).unwrap();
+        let saved = add_record(
+            &path,
+            &key,
+            "Test login".into(),
+            "user".into(),
+            "password".into(),
+            "example.test".into(),
+            "Login".into(),
+            serde_json::json!({}),
+        )
+        .unwrap();
         let hashes = password_hashes(&path, &key).unwrap();
         assert_eq!(hashes.len(), 1);
         assert_eq!(hashes[0].0.id, saved.id);
