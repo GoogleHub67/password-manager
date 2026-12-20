@@ -698,4 +698,19 @@ mod tests {
         assert!(!encoded.contains("a-long-shared-password")); assert!(!encoded.contains("short"));
     }
 
+    #[test]
+    fn breach_check_hashes_password_locally_and_returns_no_plaintext() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "a sufficiently long breach test passphrase").unwrap();
+        let saved = add_record(&path, &key, "Test login".into(), "user".into(), "password".into(),
+            "example.test".into(), "Login".into(), serde_json::json!({})).unwrap();
+        let hashes = password_hashes(&path, &key).unwrap();
+        assert_eq!(hashes.len(), 1);
+        assert_eq!(hashes[0].0.id, saved.id);
+        assert_eq!(hashes[0].1.as_str(), "5BAA6");
+        assert!(!hashes[0].1.contains("password"));
+    }
+
+
 }
