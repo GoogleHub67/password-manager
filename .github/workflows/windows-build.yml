@@ -137,11 +137,11 @@ jobs:
       - name: Install frontend dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Generate Android app icons
-        run: npm run tauri -- icon src-tauri/icons/icon.svg --output src-tauri/icons
-
       - name: Initialize Tauri Android project
         run: npm run tauri android init -- --ci
+
+      - name: Generate Android app icons
+        run: npm run tauri -- icon src-tauri/icons/icon.svg --output src-tauri/icons
 
       - name: Build Android packages
         run: npm run tauri android build
