@@ -157,7 +157,6 @@ pub fn get_record(session: State<'_, VaultSession>, record_id: String) -> Result
 }
 
 #[tauri::command]
-#[tauri::command]
 pub fn update_record(
     session: State<'_, VaultSession>,
     record_id: String,
@@ -196,6 +195,7 @@ pub fn change_master_password(
     vault::change_master_password(&unlocked.database_path, &unlocked.key, &new_password)
 }
 
+#[tauri::command]
 pub fn delete_record(session: State<'_, VaultSession>, record_id: String) -> Result<(), String> {
     let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
     let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
