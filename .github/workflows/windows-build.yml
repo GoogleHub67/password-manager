@@ -1,4 +1,4 @@
-name: Windows desktop build
+name: Cross-platform desktop builds
 
 on:
   push:
@@ -14,20 +14,57 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-build-${{ github.ref }}
+  group: desktop-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build-windows:
-    name: Build Windows app
-    runs-on: windows-latest
-    timeout-minutes: 30
+  build:
+    name: Build on ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            artifact-path: |
+              src-tauri/target/release/bundle/msi/*.msi
+              src-tauri/target/release/bundle/nsis/*.exe
+          - name: Linux
+            os: ubuntu-24.04
+            artifact-path: |
+              src-tauri/target/release/bundle/deb/*.deb
+              src-tauri/target/release/bundle/rpm/*.rpm
+              src-tauri/target/release/bundle/appimage/*.AppImage
+          - name: macOS
+            os: macos-latest
+            artifact-path: |
+              src-tauri/target/release/bundle/dmg/*.dmg
+              src-tauri/target/release/bundle/macos/*.app
+
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
 
     steps:
       - name: Check out source
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+
+      - name: Install Linux system dependencies
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libwebkit2gtk-4.1-dev \
+            libxdo-dev \
+            patchelf
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -36,8 +73,6 @@ jobs:
 
       - name: Set up stable Rust
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-msvc
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
@@ -51,15 +86,13 @@ jobs:
       - name: Build frontend
         run: npm run build
 
-      - name: Build Windows desktop bundles
+      - name: Build desktop bundles
         run: npm run tauri:build
 
-      - name: Upload Windows installers
+      - name: Upload desktop packages
         uses: actions/upload-artifact@v4
         with:
-          name: masterkey-windows-installers
-          path: |
-            src-tauri/target/release/bundle/msi/*.msi
-            src-tauri/target/release/bundle/nsis/*.exe
+          name: masterkey-${{ matrix.name }}-${{ github.run_number }}
+          path: ${{ matrix.artifact-path }}
           if-no-files-found: error
           retention-days: 14
