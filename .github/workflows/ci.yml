@@ -14,7 +14,6 @@ on:
       - "package.json"
       - "vite.config.ts"
       - "tsconfig.json"
-      - ".github/workflows/**"
   pull_request:
     branches:
       - main
