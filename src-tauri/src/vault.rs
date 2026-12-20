@@ -27,6 +27,8 @@ pub struct VaultRecord {
     pub password: Zeroizing<String>,
     pub website: String,
     pub category: String,
+    #[serde(default)]
+    pub extra_fields: serde_json::Value,
 }
 
 #[derive(Deserialize)]
@@ -195,6 +197,7 @@ pub fn add_record(
     password: String,
     website: String,
     category: String,
+    extra_fields: serde_json::Value,
 ) -> Result<VaultRecordSummary, String> {
     if title.trim().is_empty() { return Err("An item title is required".into()); }
     let record = VaultRecord {
@@ -204,6 +207,7 @@ pub fn add_record(
         password: Zeroizing::new(password),
         website,
         category,
+        extra_fields,
     };
     let envelope = VaultEnvelopeRef { version: 1, record: &record };
     let plaintext = Zeroizing::new(serde_json::to_vec(&envelope).map_err(|_| "Could not encode the vault record".to_string())?);
@@ -281,7 +285,7 @@ mod tests {
         let key = create(&path, "a sufficiently long test passphrase").unwrap();
         let saved = add_record(
             &path, &key, "Test account".into(), "test-user".into(),
-            "not-a-real-password".into(), "example.test".into(), "Login".into(),
+            "not-a-real-password".into(), "example.test".into(), "Login".into(), serde_json::json!({}),
         ).unwrap();
 
         let unlocked = unlock(&path, "a sufficiently long test passphrase").unwrap();
@@ -300,7 +304,7 @@ mod tests {
         let key = create(&path, "another sufficiently long passphrase").unwrap();
         add_record(
             &path, &key, "DistinctiveTitle".into(), "distinctive-user".into(),
-            "distinctive-secret".into(), "example.test".into(), "Login".into(),
+            "distinctive-secret".into(), "example.test".into(), "Login".into(), serde_json::json!({}),
         ).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         assert!(!bytes.windows(b"distinctive-secret".len()).any(|w| w == b"distinctive-secret"));
