@@ -23,6 +23,7 @@ serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
 zeroize = { version = "1", features = ["serde"] }
 totp-rs = { version = "5.7.2", features = ["otpauth", "zeroize"] }
+subtle = "2.6"
 
 [dev-dependencies]
 tempfile = "3"

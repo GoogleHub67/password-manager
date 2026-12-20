@@ -1,6 +1,7 @@
 use crate::vault::{self, VaultRecord, VaultRecordSummary};
 use std::path::PathBuf;
 use std::sync::Mutex;
+use subtle::ConstantTimeEq;
 use tauri::{AppHandle, Manager, State};
 use zeroize::Zeroizing;
 use totp_rs::{Algorithm, Secret, TOTP};
@@ -173,6 +174,26 @@ pub fn update_record(
         &unlocked.database_path, &unlocked.key, record_id, title, username,
         password, website, category, extra_fields,
     )
+}
+
+#[tauri::command]
+pub fn change_master_password(
+    session: State<'_, VaultSession>,
+    current_password: String,
+    new_password: String,
+) -> Result<(), String> {
+    let current_password = Zeroizing::new(current_password);
+    let new_password = Zeroizing::new(new_password);
+    if new_password.chars().count() < 12 {
+        return Err("The new master password must contain at least 12 characters".into());
+    }
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    let verified_key = Zeroizing::new(vault::unlock(&unlocked.database_path, &current_password)?);
+    if verified_key.as_slice().ct_eq(unlocked.key.as_slice()).unwrap_u8() != 1 {
+        return Err("The current password does not match this unlocked vault session".into());
+    }
+    vault::change_master_password(&unlocked.database_path, &unlocked.key, &new_password)
 }
 
 pub fn delete_record(session: State<'_, VaultSession>, record_id: String) -> Result<(), String> {

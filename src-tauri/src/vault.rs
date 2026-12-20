@@ -316,6 +316,38 @@ pub fn update_record(
     })
 }
 
+pub fn change_master_password(
+    path: &Path,
+    key: &[u8; KEY_LEN],
+    new_password: &str,
+) -> Result<(), String> {
+    if new_password.chars().count() < 12 {
+        return Err("The master password must contain at least 12 characters".into());
+    }
+    let mut salt = [0u8; SALT_LEN];
+    let mut nonce = [0u8; NONCE_LEN];
+    OsRng.try_fill_bytes(&mut salt)
+        .map_err(|_| "Secure random generation failed".to_string())?;
+    OsRng.try_fill_bytes(&mut nonce)
+        .map_err(|_| "Secure random generation failed".to_string())?;
+    let wrapping_key = Zeroizing::new(derive_wrapping_key(new_password, &salt)?);
+    let wrapped_key = encrypt(&wrapping_key, &nonce, key, WRAP_AAD)?;
+
+    let mut connection = connect(path)?;
+    let transaction = connection.transaction()
+        .map_err(|_| "Could not begin the master-password update".to_string())?;
+    let changed = transaction.execute(
+        "UPDATE vault_meta SET kdf_salt=?1, wrap_nonce=?2, wrapped_vault_key=?3 WHERE id=1 AND format_version=?4",
+        params![salt.as_slice(), nonce.as_slice(), wrapped_key, FORMAT_VERSION],
+    ).map_err(|_| "Could not update the master-password protection".to_string())?;
+    if changed != 1 {
+        return Err("Vault metadata is missing or uses an unsupported format".into());
+    }
+    transaction.commit()
+        .map_err(|_| "Could not safely commit the master-password update".to_string())?;
+    Ok(())
+}
+
 pub fn delete_record(path: &Path, record_id: &str) -> Result<(), String> {
     let connection = connect(path)?;
     connection.execute("DELETE FROM encrypted_records WHERE record_id=?1", [record_id])
@@ -384,5 +416,27 @@ mod tests {
         assert_eq!(loaded.website, "new.example");
         assert_eq!(loaded.extra_fields["notes"], "updated note");
     }
+ 
+    #[test]
+    fn master_password_change_rewraps_the_same_vault_key() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let old_password = "old sufficiently long passphrase";
+        let new_password = "new sufficiently long passphrase";
+        let key = create(&path, old_password).unwrap();
+        let saved = add_record(
+            &path, &key, "Account".into(), "user".into(),
+            "secret".into(), "example.test".into(), "Login".into(), serde_json::json!({}),
+        ).unwrap();
+
+        change_master_password(&path, &key, new_password).unwrap();
+
+        assert!(unlock(&path, old_password).is_err());
+        let unlocked = unlock(&path, new_password).unwrap();
+        assert_eq!(unlocked, key);
+        let loaded = get_record(&path, &unlocked, &saved.id).unwrap();
+        assert_eq!(loaded.password.as_str(), "secret");
+    }
+
 
 }
