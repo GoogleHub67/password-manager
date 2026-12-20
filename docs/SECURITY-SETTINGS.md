@@ -57,6 +57,12 @@ PIN is a local convenience factor, not a replacement for the master password.
 - Full logout removes biometric convenience-unlock authorization.
 - Unsupported platforms must show an explanatory unavailable state, not a fake toggle.
 
+## Frontend session cleanup on lock
+
+Both manual and inactivity-triggered vault locks must clear decrypted and transient frontend state after the Rust session confirms the vault key has been dropped. This includes selected record details, unsaved item form values, revealed-field flags, reauthentication input, TOTP display state, history panels, password-health/breach report state, and authentication/settings form values. The encrypted database remains untouched.
+
+The UI must not clear its unlocked state before the Rust lock command succeeds. If the backend lock fails, surface an error and do not pretend the vault is locked.
+
 ## Lock, timeout, and logout
 
 User-configurable policies may include:

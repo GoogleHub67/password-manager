@@ -85,7 +85,7 @@ export default function App() {
   const [error,setError]=useState(""), [busy,setBusy]=useState(false);
   useEffect(()=>{invoke<boolean>("vault_exists").then(setExists).catch(e=>setError(String(e)));},[]);
   useEffect(()=>{if(!totpCode)return;const timer=window.setInterval(()=>setTotpCode(current=>current?{...current,expiresIn:Math.max(0,current.expiresIn-1)}:null),1000);return()=>window.clearInterval(timer);},[totpCode?.code]);
-  useEffect(()=>{if(!unlocked||lockTimeoutMinutes===0)return;lastActivity.current=Date.now();const markActivity=()=>{lastActivity.current=Date.now();};const events=["pointerdown","keydown","mousemove","touchstart","wheel"];events.forEach(event=>window.addEventListener(event,markActivity,{passive:true}));const timer=window.setInterval(()=>{if(Date.now()-lastActivity.current>=lockTimeoutMinutes*60_000){window.clearInterval(timer);events.forEach(event=>window.removeEventListener(event,markActivity));void invoke("lock_vault").then(()=>{setUnlocked(false);setRecords([]);setSelected(null);setPending("");setReauth("");setTotpCode(null);setHistoryEntries([]);setHistoryOpen(false);}).catch(e=>setError(String(e)));}},5000);return()=>{window.clearInterval(timer);events.forEach(event=>window.removeEventListener(event,markActivity));};},[unlocked,lockTimeoutMinutes]);
+  useEffect(()=>{if(!unlocked||lockTimeoutMinutes===0)return;lastActivity.current=Date.now();const markActivity=()=>{lastActivity.current=Date.now();};const events=["pointerdown","keydown","mousemove","touchstart","wheel"];events.forEach(event=>window.addEventListener(event,markActivity,{passive:true}));const timer=window.setInterval(()=>{if(Date.now()-lastActivity.current>=lockTimeoutMinutes*60_000){window.clearInterval(timer);events.forEach(event=>window.removeEventListener(event,markActivity));void invoke("lock_vault").then(()=>clearUnlockedUiState()).catch(e=>setError(String(e)));}},5000);return()=>{window.clearInterval(timer);events.forEach(event=>window.removeEventListener(event,markActivity));};},[unlocked,lockTimeoutMinutes]);
   async function refresh(){setRecords(await invoke<Summary[]>("get_records"));}
   async function authenticate(e:FormEvent){e.preventDefault();setError("");if(!exists&&master!==confirm){setError("The master passwords do not match.");return;}setBusy(true);try{if(exists)await invoke("unlock_vault",{masterPassword:master});else{await invoke("create_vault",{masterPassword:master});setExists(true);}setMaster("");setConfirm("");await refresh();setUnlocked(true);}catch(e){setError(String(e));}finally{setBusy(false);}}
   async function openRecord(r:Summary){if(r.category==="Secure Note"){setPending(r.id);setReauth("");return;}await loadRecord(r.id);}
@@ -95,7 +95,37 @@ export default function App() {
   async function toggleHistory(){if(!selected)return;if(historyOpen){setHistoryOpen(false);return;}setHistoryBusy(true);try{setHistoryEntries(await invoke<HistoryEntry[]>("get_record_history",{recordId:selected.id}));setHistoryOpen(true);}catch(e){setError(String(e));}finally{setHistoryBusy(false);}}
   async function restoreHistory(entry:HistoryEntry){if(!selected||!window.confirm(`Restore the version from ${new Date(entry.createdAt*1000).toLocaleString()}? The current version will first be saved to history.`))return;setHistoryBusy(true);setError("");try{await invoke("restore_record_history",{recordId:selected.id,historyId:entry.id});await loadRecord(selected.id);setHistoryEntries(await invoke<HistoryEntry[]>("get_record_history",{recordId:selected.id}));setHistoryOpen(true);}catch(e){setError(String(e));}finally{setHistoryBusy(false);}}
   async function verifyNote(e:FormEvent){e.preventDefault();setBusy(true);setError("");try{await invoke("reauthenticate_vault",{masterPassword:reauth});await loadRecord(pending);setPending("");setReauth("");}catch(e){setError(String(e));}finally{setBusy(false);}}
-  async function lock(){try{await invoke("lock_vault");setUnlocked(false);setRecords([]);setSelected(null);setPending("");}catch(e){setError(String(e));}}
+  function clearUnlockedUiState(){
+    setUnlocked(false);
+    setRecords([]);
+    setSelected(null);
+    setPending("");
+    setReauth("");
+    setTotpCode(null);
+    setHistoryEntries([]);
+    setHistoryOpen(false);
+    setHistoryBusy(false);
+    setReveal({});
+    setValues({});
+    setTitle("");
+    setEditingId(null);
+    setShowAdd(false);
+    setMaster("");
+    setConfirm("");
+    setCurrentMaster("");
+    setNewMaster("");
+    setConfirmMaster("");
+    setPasswordHealth(null);
+    setShowPasswordHealth(false);
+    setHealthBusy(false);
+    setBreachReport(null);
+    setBreachError("");
+    setBreachBusy(false);
+    setShowSettings(false);
+    setSettingsError("");
+    setSettingsMessage("");
+  }
+  async function lock(){try{await invoke("lock_vault");clearUnlockedUiState();}catch(e){setError(String(e));}}
   function reset(){setShowAdd(false);setEditingId(null);setTitle("");setValues({});setKind("Login");}
   async function save(e:FormEvent){e.preventDefault();setBusy(true);setError("");try{const extraFields=Object.fromEntries(Object.entries(values).filter(([k])=>!["username","password","website"].includes(k)));extraFields.tags=(values.tags??"").split(",").map(tag=>tag.trim()).filter(Boolean).filter((tag,index,all)=>all.findIndex(item=>item.toLowerCase()===tag.toLowerCase())===index).slice(0,20);if(!values.expiresAt)delete extraFields.expiresAt;const payload={title,username:values.username??values.email??"",password:values.password??"",website:values.website??values.baseUrl??"",category:kind,extraFields};const updatedId=editingId;if(updatedId)await invoke("update_record",{recordId:updatedId,...payload});else await invoke("add_record",payload);reset();await refresh();if(updatedId)await loadRecord(updatedId);}catch(e){setError(String(e));}finally{setBusy(false);}}
   async function checkBreachedPasswords(){setBreachBusy(true);setBreachError("");setBreachReport(null);try{setBreachReport(await invoke<PasswordBreachReport>("check_password_breaches"));}catch(e){setBreachError(String(e));}finally{setBreachBusy(false);}}
