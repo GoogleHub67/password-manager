@@ -35,6 +35,22 @@ struct VaultEnvelope {
     record: VaultRecord,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultRecordSummary {
+    pub id: String,
+    pub title: String,
+    pub username: String,
+    pub website: String,
+    pub category: String,
+}
+
+#[derive(Deserialize)]
+struct VaultSummaryEnvelope {
+    version: u8,
+    record: VaultRecordSummary,
+}
+
 fn connect(path: &Path) -> Result<Connection, String> {
     let connection = Connection::open(path).map_err(|_| "Could not open the vault database".to_string())?;
     #[cfg(unix)]
@@ -173,7 +189,7 @@ pub fn add_record(
     password: String,
     website: String,
     category: String,
-) -> Result<VaultRecord, String> {
+) -> Result<VaultRecordSummary, String> {
     if title.trim().is_empty() { return Err("An item title is required".into()); }
     let record = VaultRecord {
         id: uuid::Uuid::new_v4().to_string(),
@@ -193,10 +209,12 @@ pub fn add_record(
         "INSERT INTO encrypted_records (record_id, nonce, ciphertext) VALUES (?1, ?2, ?3)",
         params![record.id, nonce.as_slice(), ciphertext],
     ).map_err(|_| "Could not save the encrypted vault record".to_string())?;
-    Ok(record)
+    let VaultRecord { id, title, username, mut password, website, category } = record;
+    password.zeroize();
+    Ok(VaultRecordSummary { id, title, username, website, category })
 }
 
-pub fn get_records(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<VaultRecord>, String> {
+pub fn get_records(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<VaultRecordSummary>, String> {
     let connection = connect(path)?;
     let mut statement = connection.prepare(
         "SELECT record_id, nonce, ciphertext FROM encrypted_records ORDER BY rowid DESC"
@@ -209,7 +227,7 @@ pub fn get_records(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<VaultRecord>,
     for row in rows {
         let (id, nonce, ciphertext) = row.map_err(|_| "A vault record could not be read".to_string())?;
         let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &record_aad(&id))?);
-        let envelope: VaultEnvelope = serde_json::from_slice(&plaintext)
+        let envelope: VaultSummaryEnvelope = serde_json::from_slice(&plaintext)
             .map_err(|_| "An encrypted vault record has an invalid format".to_string())?;
         if envelope.version != 1 || envelope.record.id != id {
             return Err("An encrypted vault record failed integrity checks".into());
@@ -217,6 +235,22 @@ pub fn get_records(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<VaultRecord>,
         records.push(envelope.record);
     }
     Ok(records)
+}
+
+pub fn get_record(path: &Path, key: &[u8; KEY_LEN], record_id: &str) -> Result<VaultRecord, String> {
+    let connection = connect(path)?;
+    let (nonce, ciphertext): (Vec<u8>, Vec<u8>) = connection.query_row(
+        "SELECT nonce, ciphertext FROM encrypted_records WHERE record_id=?1",
+        [record_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).map_err(|_| "Vault item was not found".to_string())?;
+    let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &record_aad(record_id))?);
+    let envelope: VaultEnvelope = serde_json::from_slice(&plaintext)
+        .map_err(|_| "An encrypted vault record has an invalid format".to_string())?;
+    if envelope.version != 1 || envelope.record.id != record_id {
+        return Err("An encrypted vault record failed integrity checks".into());
+    }
+    Ok(envelope.record)
 }
 
 pub fn delete_record(path: &Path, record_id: &str) -> Result<(), String> {
