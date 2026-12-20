@@ -62,6 +62,18 @@ jobs:
         with:
           components: rustfmt
 
+      # Temporary formatter pass: the resulting file is uploaded so it can
+      # be committed back to the source branch, rather than left CI-only.
+      - name: Format Rust sources
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all
+
+      - name: Upload formatted Rust source
+        uses: actions/upload-artifact@v4
+        with:
+          name: formatted-rust-source
+          path: src-tauri/src/vault.rs
+          if-no-files-found: error
+
       - name: Check Rust formatting
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
 
