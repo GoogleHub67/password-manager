@@ -1,0 +1,97 @@
+
+# ==============================
+# MasterKey - Git Ignore
+# ==============================
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+env/
+
+# Node.js / TypeScript
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+dist/
+*.tsbuildinfo
+
+# Rust
+target/
+Cargo.lock.tmp
+
+# Scala / sbt
+.bsp/
+.metals/
+.scala-build/
+.bloop/
+project/target/
+target/
+
+# Java
+*.class
+*.jar
+*.war
+*.ear
+hs_err_pid*
+
+# Tauri / build output
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# IDEs
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+!.vscode/launch.json
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+credentials/
+
+# Databases and sensitive vault data
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.kdbx
+*.vault
+*.masterkey
+
+# Backups
+*.backup
+*.bak
+*.old
+backups/
+
+# Logs
+*.log
+logs/
+
+# Temporary files
+*.tmp
+*.temp
+*.swp
+*.swo
