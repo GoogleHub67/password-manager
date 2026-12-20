@@ -56,3 +56,18 @@ Threat-model review, independent crypto review, key rotation, encrypted backups/
 ## Optional components
 
 Python and Scala are optional and must be invoked only when a real feature requires them. Avoid a permanently running Python service or JVM on resource-constrained devices.
+
+
+## Expanded product areas
+
+The planned product has three distinct user-facing areas:
+
+- **Personal Vault:** individual credentials and private records.
+- **Secrets Manager:** project- and environment-scoped developer and infrastructure secrets. Secret listings return metadata only; retrieving a value is an explicit operation.
+- **Admin Console:** workspace, member, role, collection, policy, device/session, and activity administration for individuals and small organizations.
+
+These are product boundaries, not claims of current implementation. The current Rust engine is a single-device local vault. Multi-user administration, shared collections, and collaboration require a separate identity and authorization model, synchronization service, and end-to-end encrypted key-distribution design. Never enforce permissions only in the TypeScript UI.
+
+## Security settings boundary
+
+PIN and biometric unlock are convenience mechanisms that authorize access to OS-protected local key material. They do not replace Argon2id-based master-password key wrapping. Full logout removes convenience-unlock authorization and requires the master password on the next unlock. See [SECURITY-SETTINGS.md](SECURITY-SETTINGS.md).
