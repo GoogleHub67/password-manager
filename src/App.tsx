@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 
 type Section = "Dashboard" | "Vault" | "Secure Notes" | "Clipboard" | "Generator" | "Settings";
 type Entry = { id: number; title: string; username: string; website: string; category: string; updated: string };
@@ -33,7 +33,7 @@ export default function App() {
     return matchesQuery && (filter === "All" || entry.category === filter);
   }), [entries, query, filter]);
 
-  function addEntry(event: React.FormEvent<HTMLFormElement>) {
+  function addEntry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!title.trim()) return;
     setEntries((current) => [{ id: Date.now(), title: title.trim(), username: username.trim() || "Not specified", website: website.trim() || "Not specified", category, updated: "Just now" }, ...current]);
