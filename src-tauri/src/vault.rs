@@ -34,6 +34,8 @@ pub struct VaultRecord {
     #[serde(default)]
     pub expires_at: Option<String>,
     #[serde(default)]
+    pub folder: String,
+    #[serde(default)]
     pub extra_fields: serde_json::Value,
 }
 
@@ -63,12 +65,26 @@ pub struct VaultRecordSummary {
     pub tags: Vec<String>,
     #[serde(default)]
     pub expires_at: Option<String>,
+    #[serde(default)]
+    pub folder: String,
 }
 
 #[derive(Deserialize)]
 struct VaultSummaryEnvelope {
     version: u8,
     record: VaultRecordSummary,
+}
+
+fn normalize_folder_path(value: &str) -> Result<String, String> {
+    let value = value.trim();
+    if value.is_empty() { return Ok(String::new()); }
+    if value.len() > 256 { return Err("Folder paths must be 256 characters or fewer".into()); }
+    let parts: Vec<String> = value.split('/').map(str::trim).map(str::to_owned).collect();
+    if parts.len() > 8 { return Err("Folders can be nested up to 8 levels".into()); }
+    if parts.iter().any(|part| part.is_empty() || part == "." || part == ".." || part.chars().any(char::is_control) || part.len() > 64) {
+        return Err("Folder names must be 1–64 characters, cannot be . or .., and cannot contain control characters".into());
+    }
+    Ok(parts.join("/"))
 }
 
 fn connect(path: &Path) -> Result<Connection, String> {
@@ -226,6 +242,7 @@ pub fn add_record(
     let favorite = extra_fields.get("favorite").and_then(serde_json::Value::as_bool).unwrap_or(false);
     let tags = extra_fields.get("tags").and_then(serde_json::Value::as_array).map(|items| items.iter().filter_map(serde_json::Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
     let expires_at = extra_fields.get("expiresAt").and_then(serde_json::Value::as_str).map(str::to_owned);
+    let folder = normalize_folder_path(extra_fields.get("folder").and_then(serde_json::Value::as_str).unwrap_or(""))?;
     let record = VaultRecord {
         id: uuid::Uuid::new_v4().to_string(),
         title,
@@ -236,6 +253,7 @@ pub fn add_record(
         favorite,
         tags,
         expires_at,
+        folder,
         extra_fields,
     };
     let envelope = VaultEnvelopeRef { version: 1, record: &record };
@@ -257,6 +275,7 @@ pub fn add_record(
         is_favorite: record.favorite,
         tags: record.tags,
         expires_at: record.expires_at,
+        folder: record.folder,
     })
 }
 
@@ -308,6 +327,7 @@ pub fn update_record(
     let favorite = extra_fields.get("favorite").and_then(serde_json::Value::as_bool).unwrap_or(false);
     let tags = extra_fields.get("tags").and_then(serde_json::Value::as_array).map(|items| items.iter().filter_map(serde_json::Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
     let expires_at = extra_fields.get("expiresAt").and_then(serde_json::Value::as_str).map(str::to_owned);
+    let folder = normalize_folder_path(extra_fields.get("folder").and_then(serde_json::Value::as_str).unwrap_or(""))?;
     let record = VaultRecord {
         id: record_id, title, username, password: Zeroizing::new(password), website,
         category, favorite, tags, expires_at, extra_fields,
@@ -340,6 +360,7 @@ pub fn update_record(
         id: record.id, title: record.title, username: record.username, website: record.website,
         category: record.category, is_favorite: record.favorite, tags: record.tags,
         expires_at: record.expires_at,
+        folder: record.folder,
     })
 }
 

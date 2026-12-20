@@ -121,3 +121,8 @@ h1, h2, h3, .brand strong { font-family: Inter, "Segoe UI Variable", "Segoe UI",
 .history-entry>div{min-width:0;display:grid;gap:3px}
 .history-entry>div strong{font-size:12px;overflow-wrap:anywhere}
 .history-entry .button{flex:none;min-height:32px;padding:6px 10px;font-size:11px}
+
+/* Encrypted folder navigation and item metadata */
+.folder-nav{max-height:220px;overflow:auto}
+.folder-nav-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item-folder{display:block;color:var(--muted);font-size:10px;margin-top:3px}
