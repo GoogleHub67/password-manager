@@ -27,6 +27,8 @@ pub struct VaultRecord {
     pub password: Zeroizing<String>,
     pub website: String,
     pub category: String,
+    #[serde(default)]
+    pub extra_fields: serde_json::Value,
 }
 
 #[derive(Deserialize)]
@@ -195,6 +197,7 @@ pub fn add_record(
     password: String,
     website: String,
     category: String,
+    extra_fields: serde_json::Value,
 ) -> Result<VaultRecordSummary, String> {
     if title.trim().is_empty() { return Err("An item title is required".into()); }
     let record = VaultRecord {
@@ -204,6 +207,7 @@ pub fn add_record(
         password: Zeroizing::new(password),
         website,
         category,
+        extra_fields,
     };
     let envelope = VaultEnvelopeRef { version: 1, record: &record };
     let plaintext = Zeroizing::new(serde_json::to_vec(&envelope).map_err(|_| "Could not encode the vault record".to_string())?);
