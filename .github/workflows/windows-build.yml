@@ -1,13 +1,9 @@
-name: Windows, Linux and Android builds
+name: Windows, Linux and Android release builds
 
 on:
   push:
-    branches:
-      - main
-      - "scaffold/**"
-  pull_request:
-    branches:
-      - main
+    tags:
+      - 'v*'
   workflow_dispatch:
 
 permissions:
