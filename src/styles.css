@@ -132,3 +132,19 @@ h1, h2, h3, .brand strong { font-family: Inter, "Segoe UI Variable", "Segoe UI",
 
 /* Privacy-preserving breach check */
 .breach-check{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}.breach-check>.button{margin:4px 0 10px}
+
+
+/* Encrypted clipboard history */
+.clipboard-toolbar{display:flex;flex-wrap:wrap;gap:9px;margin:16px 0}
+.clipboard-list{display:grid;gap:0;max-height:320px;overflow:auto;border-top:1px solid var(--line)}
+.clipboard-entry{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 0;border-bottom:1px solid var(--line)}
+.clipboard-entry>div:first-child{display:grid;gap:4px;min-width:0}
+.clipboard-entry strong{font-size:13px}
+.clipboard-entry small{font-size:11px;color:var(--muted)}
+.clipboard-actions{display:flex;gap:7px;flex:none}
+.clipboard-actions .button{min-height:32px;padding:6px 10px;font-size:11px}
+.clipboard-footnote{margin-top:16px;padding:12px;border:1px solid var(--line);border-radius:8px;color:var(--muted);font-size:11px;line-height:1.55}
+.clipboard-empty{padding:28px 12px}
+.clipboard-empty h3{margin:0 0 7px;font-size:14px}
+.clipboard-empty p{margin:0;font-size:12px}
+@media(max-width:480px){.clipboard-entry{align-items:flex-start;flex-direction:column}.clipboard-actions{width:100%}.clipboard-actions .button{flex:1}}
