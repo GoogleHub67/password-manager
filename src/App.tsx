@@ -19,7 +19,7 @@ const kinds: Kind[] = [
   { name: "Database", icon: "▤", description: "Database connection credentials", fields: [{key:"engine",label:"Database engine"},{key:"host",label:"Host"},{key:"port",label:"Port"},{key:"database",label:"Database name"},{key:"username",label:"Username"},{key:"password",label:"Password",type:"password"},{key:"connectionString",label:"Connection string",type:"password",wide:true}] },
   { name: "Certificate", icon: "◇", description: "Certificates and private keys", fields: [{key:"subject",label:"Subject"},{key:"issuer",label:"Issuer"},{key:"fingerprint",label:"Fingerprint"},{key:"expiresAt",label:"Expiry date",type:"date"},{key:"certificate",label:"Certificate",type:"textarea",wide:true},{key:"privateKey",label:"Private key",type:"password"}] },
 ];
-const secretKey = (key: string) => /password|secret|private|token|apiKey|securityCode|licenseKey|connectionString|documentNumber/i.test(key);
+const secretKey = (key: string) => /password|secret|private|token|apiKey|securityCode|cardNumber|cvv|licenseKey|connectionString|documentNumber/i.test(key);
 
 export default function App() {
   const [exists,setExists]=useState<boolean|null>(null), [unlocked,setUnlocked]=useState(false);
