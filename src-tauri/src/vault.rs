@@ -379,9 +379,14 @@ pub fn change_master_password(
 }
 
 pub fn delete_record(path: &Path, record_id: &str) -> Result<(), String> {
-    let connection = connect(path)?;
-    connection.execute("DELETE FROM encrypted_records WHERE record_id=?1", [record_id])
+    let mut connection = connect(path)?;
+    let transaction = connection.transaction()
+        .map_err(|_| "Could not begin item deletion".to_string())?;
+    transaction.execute("DELETE FROM encrypted_item_history WHERE record_id=?1", [record_id])
+        .map_err(|_| "Could not delete the item's encrypted history".to_string())?;
+    transaction.execute("DELETE FROM encrypted_records WHERE record_id=?1", [record_id])
         .map_err(|_| "Could not delete the vault record".to_string())?;
+    transaction.commit().map_err(|_| "Could not safely commit item deletion".to_string())?;
     Ok(())
 }
 

@@ -3,7 +3,7 @@ mod vault;
 
 use commands::{
     add_record, delete_record, get_record, get_records, is_unlocked, lock_vault, unlock_vault, update_record, change_master_password,
-    vault_exists, create_vault, reauthenticate_vault, generate_totp,
+    vault_exists, create_vault, reauthenticate_vault, generate_totp, get_record_history, restore_record_history,
 };
 use commands::VaultSession;
 
@@ -24,7 +24,9 @@ pub fn run() {
             get_record,
             delete_record,
             update_record,
-            change_master_password
+            change_master_password,
+            get_record_history,
+            restore_record_history
         ])
         .run(tauri::generate_context!())
         .expect("error while running MasterKey");

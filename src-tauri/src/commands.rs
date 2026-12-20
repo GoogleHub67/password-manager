@@ -176,6 +176,27 @@ pub fn update_record(
 }
 
 #[tauri::command]
+pub fn get_record_history(
+    session: State<'_, VaultSession>,
+    record_id: String,
+) -> Result<Vec<vault::VaultRecordHistorySummary>, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::get_record_history(&unlocked.database_path, &unlocked.key, &record_id)
+}
+
+#[tauri::command]
+pub fn restore_record_history(
+    session: State<'_, VaultSession>,
+    record_id: String,
+    history_id: i64,
+) -> Result<(), String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::restore_record_history(&unlocked.database_path, &unlocked.key, &record_id, history_id)
+}
+
+#[tauri::command]
 pub fn change_master_password(
     session: State<'_, VaultSession>,
     current_password: String,
