@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 type Summary = { id: string; title: string; username: string; website: string; category: string };
 type RecordData = Summary & { password: string; extraFields?: Record<string, unknown> };
-type Field = { key: string; label: string; type?: string; wide?: boolean };
+type Field = { key: string; label: string; type?: "text" | "password" | "email" | "url" | "date" | "textarea"; wide?: boolean };
 type Kind = { name: string; icon: string; description: string; fields: Field[] };
 
 const kinds: Kind[] = [
