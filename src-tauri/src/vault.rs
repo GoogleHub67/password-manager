@@ -396,15 +396,22 @@ mod tests {
         let key = create(&path, "a sufficiently long test passphrase").unwrap();
         let saved = add_record(
             &path, &key, "Test account".into(), "test-user".into(),
-            "not-a-real-password".into(), "example.test".into(), "Login".into(), serde_json::json!({}),
+            "not-a-real-password".into(), "example.test".into(), "Login".into(),
+            serde_json::json!({"tags":["personal","important"],"expiresAt":"2027-03-15"}),
         ).unwrap();
 
+        assert_eq!(saved.tags, vec!["personal", "important"]);
+        assert_eq!(saved.expires_at.as_deref(), Some("2027-03-15"));
         let unlocked = unlock(&path, "a sufficiently long test passphrase").unwrap();
         let records = get_records(&path, &unlocked).unwrap();
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].id, saved.id);
+        assert_eq!(records[0].tags, vec!["personal", "important"]);
+        assert_eq!(records[0].expires_at.as_deref(), Some("2027-03-15"));
         let retrieved = get_record(&path, &unlocked, &saved.id).unwrap();
         assert_eq!(retrieved.password.as_str(), "not-a-real-password");
+        assert_eq!(retrieved.tags, vec!["personal", "important"]);
+        assert_eq!(retrieved.expires_at.as_deref(), Some("2027-03-15"));
         assert!(unlock(&path, "incorrect passphrase").is_err());
     }
 
