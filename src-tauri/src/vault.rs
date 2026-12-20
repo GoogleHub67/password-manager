@@ -285,7 +285,7 @@ mod tests {
         let key = create(&path, "a sufficiently long test passphrase").unwrap();
         let saved = add_record(
             &path, &key, "Test account".into(), "test-user".into(),
-            "not-a-real-password".into(), "example.test".into(), "Login".into(),
+            "not-a-real-password".into(), "example.test".into(), "Login".into(), serde_json::json!({}),
         ).unwrap();
 
         let unlocked = unlock(&path, "a sufficiently long test passphrase").unwrap();
@@ -304,7 +304,7 @@ mod tests {
         let key = create(&path, "another sufficiently long passphrase").unwrap();
         add_record(
             &path, &key, "DistinctiveTitle".into(), "distinctive-user".into(),
-            "distinctive-secret".into(), "example.test".into(), "Login".into(),
+            "distinctive-secret".into(), "example.test".into(), "Login".into(), serde_json::json!({}),
         ).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         assert!(!bytes.windows(b"distinctive-secret".len()).any(|w| w == b"distinctive-secret"));
