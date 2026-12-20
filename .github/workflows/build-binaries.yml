@@ -24,7 +24,6 @@ jobs:
             os: windows-latest
             artifact-path: |
               src-tauri/target/release/bundle/msi/*.msi
-              src-tauri/target/release/bundle/nsis/*.exe
           - name: Linux
             os: ubuntu-24.04
             artifact-path: |
@@ -84,7 +83,12 @@ jobs:
       - name: Build frontend
         run: npm run build
 
-      - name: Build desktop bundles
+      - name: Build Windows MSI
+        if: matrix.os == 'windows-latest'
+        run: npm run tauri:build -- --bundles msi
+
+      - name: Build Linux packages
+        if: matrix.os == 'ubuntu-24.04'
         run: npm run tauri:build
 
       - name: Upload desktop packages
