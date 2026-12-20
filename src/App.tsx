@@ -1,14 +1,14 @@
 import { useEffect, useState, type FormEvent, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
-type VaultRecord = {
+type VaultRecordSummary = {
   id: string;
   title: string;
   username: string;
-  password: string;
   website: string;
   category: string;
 };
+type VaultRecord = VaultRecordSummary & { password: string };
 
 const page: CSSProperties = {
   minHeight: "100vh", display: "grid", placeItems: "center",
@@ -40,7 +40,7 @@ export default function App() {
   const [unlocked, setUnlocked] = useState(false);
   const [masterPassword, setMasterPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [records, setRecords] = useState<VaultRecord[]>([]);
+  const [records, setRecords] = useState<VaultRecordSummary[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
@@ -59,7 +59,7 @@ export default function App() {
   }, []);
 
   async function refreshRecords() {
-    const result = await invoke<VaultRecord[]>("get_records");
+    const result = await invoke<VaultRecordSummary[]>("get_records");
     setRecords(result);
   }
 
@@ -86,6 +86,17 @@ export default function App() {
       setError(String(reason));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function openRecord(recordId: string) {
+    setError("");
+    try {
+      const record = await invoke<VaultRecord>("get_record", { recordId });
+      setSelected(record);
+      setReveal(false);
+    } catch (reason) {
+      setError(String(reason));
     }
   }
 
@@ -165,7 +176,7 @@ export default function App() {
         </div>
         {error && <p role="alert" style={{ color: "#ff9caa" }}>{error}</p>}
         {records.length === 0 ? <p style={muted}>Your vault is empty. Add your first item.</p> : records.map((record) => (
-          <button key={record.id} onClick={() => { setSelected(record); setReveal(false); }} style={{ display: "flex", width: "100%", textAlign: "left", justifyContent: "space-between", gap: 12, alignItems: "center", padding: 15, marginTop: 10, borderRadius: 10, border: "1px solid #293653", background: "#0d1527", color: "inherit", cursor: "pointer" }}>
+          <button key={record.id} onClick={() => void openRecord(record.id)} style={{ display: "flex", width: "100%", textAlign: "left", justifyContent: "space-between", gap: 12, alignItems: "center", padding: 15, marginTop: 10, borderRadius: 10, border: "1px solid #293653", background: "#0d1527", color: "inherit", cursor: "pointer" }}>
             <span><strong>{record.title}</strong><span style={{ display: "block", color: "#9eabc5", fontSize: 13, marginTop: 4 }}>{record.username || "No username"} · {record.website || "No website"}</span></span>
             <span style={{ color: "#a99fff", fontSize: 12 }}>{record.category}</span>
           </button>
@@ -181,7 +192,7 @@ export default function App() {
           <label style={label}>Password<input style={field} type="password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
           <label style={label}>Website<input style={field} value={website} onChange={(event) => setWebsite(event.target.value)} /></label>
           <label style={label}>Category<select style={field} value={category} onChange={(event) => setCategory(event.target.value)}><option>Login</option><option>Wi-Fi</option><option>Licence</option><option>Note</option></select></label>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 22 }}><button type="button" style={secondary} onClick={() => setShowAdd(false)}>Cancel</button><button style={button} disabled={busy}>{busy ? "Encrypting…" : "Save encrypted item"}</button></div>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 22 }}><button type="button" style={secondary} onClick={() => { setShowAdd(false); setTitle(""); setUsername(""); setPassword(""); setWebsite(""); setCategory("Login"); }}>Cancel</button><button style={button} disabled={busy}>{busy ? "Encrypting…" : "Save encrypted item"}</button></div>
         </form>
       </div>}
 
