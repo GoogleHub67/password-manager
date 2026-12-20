@@ -24,7 +24,7 @@ pub struct VaultRecord {
     pub id: String,
     pub title: String,
     pub username: String,
-    pub password: String,
+    pub password: Zeroizing<String>,
     pub website: String,
     pub category: String,
 }
@@ -201,7 +201,7 @@ pub fn add_record(
         id: uuid::Uuid::new_v4().to_string(),
         title,
         username,
-        password,
+        password: Zeroizing::new(password),
         website,
         category,
     };
@@ -215,9 +215,13 @@ pub fn add_record(
         "INSERT INTO encrypted_records (record_id, nonce, ciphertext) VALUES (?1, ?2, ?3)",
         params![record.id, nonce.as_slice(), ciphertext],
     ).map_err(|_| "Could not save the encrypted vault record".to_string())?;
-    let VaultRecord { id, title, username, mut password, website, category } = record;
-    password.zeroize();
-    Ok(VaultRecordSummary { id, title, username, website, category })
+    Ok(VaultRecordSummary {
+        id: record.id,
+        title: record.title,
+        username: record.username,
+        website: record.website,
+        category: record.category,
+    })
 }
 
 pub fn get_records(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<VaultRecordSummary>, String> {
@@ -285,7 +289,7 @@ mod tests {
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].id, saved.id);
         let retrieved = get_record(&path, &unlocked, &saved.id).unwrap();
-        assert_eq!(retrieved.password, "not-a-real-password");
+        assert_eq!(retrieved.password.as_str(), "not-a-real-password");
         assert!(unlock(&path, "incorrect passphrase").is_err());
     }
 
