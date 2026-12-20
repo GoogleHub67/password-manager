@@ -489,22 +489,34 @@ mod tests {
         let saved = add_record(
             &path, &key, "Test account".into(), "test-user".into(),
             "not-a-real-password".into(), "example.test".into(), "Login".into(),
-            serde_json::json!({"tags":["personal","important"],"expiresAt":"2027-03-15"}),
+            serde_json::json!({"tags":["personal","important"],"expiresAt":"2027-03-15","folder":"Personal/Finance/Banking"}),
         ).unwrap();
 
         assert_eq!(saved.tags, vec!["personal", "important"]);
         assert_eq!(saved.expires_at.as_deref(), Some("2027-03-15"));
+        assert_eq!(saved.folder, "Personal/Finance/Banking");
         let unlocked = unlock(&path, "a sufficiently long test passphrase").unwrap();
         let records = get_records(&path, &unlocked).unwrap();
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].id, saved.id);
         assert_eq!(records[0].tags, vec!["personal", "important"]);
         assert_eq!(records[0].expires_at.as_deref(), Some("2027-03-15"));
+        assert_eq!(records[0].folder, "Personal/Finance/Banking");
         let retrieved = get_record(&path, &unlocked, &saved.id).unwrap();
         assert_eq!(retrieved.password.as_str(), "not-a-real-password");
         assert_eq!(retrieved.tags, vec!["personal", "important"]);
         assert_eq!(retrieved.expires_at.as_deref(), Some("2027-03-15"));
+        assert_eq!(retrieved.folder, "Personal/Finance/Banking");
         assert!(unlock(&path, "incorrect passphrase").is_err());
+    }
+
+    #[test]
+    fn folder_paths_are_normalized_and_validated() {
+        assert_eq!(normalize_folder_path("  Personal / Finance / Banking  ").unwrap(), "Personal/Finance/Banking");
+        assert_eq!(normalize_folder_path("").unwrap(), "");
+        assert!(normalize_folder_path("Personal//Banking").is_err());
+        assert!(normalize_folder_path("../Secrets").is_err());
+        assert!(normalize_folder_path("a/b/c/d/e/f/g/h/i").is_err());
     }
 
     #[test]
