@@ -29,7 +29,8 @@ export default function App() {
   const [filter,setFilter]=useState("All Items"), [query,setQuery]=useState(""), [theme,setTheme]=useState<"dark"|"light">("dark");
   const [showAdd,setShowAdd]=useState(false), [kind,setKind]=useState("Login"), [title,setTitle]=useState("");
   const [values,setValues]=useState<Record<string,string>>({}), [reveal,setReveal]=useState<Record<string,boolean>>({});
-  const [pending,setPending]=useState(""), [reauth,setReauth]=useState("");\n  const [totpCode,setTotpCode]=useState<TotpCode|null>(null);
+  const [pending,setPending]=useState(""), [reauth,setReauth]=useState("");
+  const [totpCode,setTotpCode]=useState<TotpCode|null>(null);
   const [error,setError]=useState(""), [busy,setBusy]=useState(false);
   useEffect(()=>{invoke<boolean>("vault_exists").then(setExists).catch(e=>setError(String(e)));},[]);
   useEffect(()=>{if(!totpCode)return;const timer=window.setInterval(()=>setTotpCode(current=>current?{...current,expiresIn:Math.max(0,current.expiresIn-1)}:null),1000);return()=>window.clearInterval(timer);},[totpCode?.code]);
