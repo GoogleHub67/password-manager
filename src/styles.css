@@ -126,3 +126,6 @@ h1, h2, h3, .brand strong { font-family: Inter, "Segoe UI Variable", "Segoe UI",
 .folder-nav{max-height:220px;overflow:auto}
 .folder-nav-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .item-folder{display:block;color:var(--muted);font-size:10px;margin-top:3px}
+
+/* Local password health report */
+.health-summary{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}.health-summary>div{display:grid;gap:4px;padding:14px;border:1px solid var(--line);border-radius:9px;background:var(--panel-soft)}.health-summary strong{font-size:24px}.health-summary span,.health-item small{font-size:11px;color:var(--muted)}.health-item{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;padding:10px 0;border:0;border-top:1px solid var(--line);background:transparent;color:var(--text);text-align:left;cursor:pointer}.health-item small{white-space:nowrap}@media(max-width:480px){.health-item{align-items:flex-start;flex-direction:column;gap:3px}}

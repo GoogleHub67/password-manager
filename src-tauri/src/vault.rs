@@ -302,6 +302,44 @@ pub fn get_records(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<VaultRecordSu
     Ok(records)
 }
 
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasswordHealthItem { pub id: String, pub title: String, pub category: String }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasswordHealthReport { pub checked: usize, pub weak: Vec<PasswordHealthItem>, pub reused: Vec<PasswordHealthItem> }
+
+/// Audits passwords locally. Secret values never leave this function.
+pub fn password_health(path: &Path, key: &[u8; KEY_LEN]) -> Result<PasswordHealthReport, String> {
+    let connection = connect(path)?;
+    let mut statement = connection.prepare("SELECT record_id, nonce, ciphertext FROM encrypted_records ORDER BY rowid DESC")
+        .map_err(|_| "Could not read vault records for the password health check".to_string())?;
+    let rows = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?, row.get::<_, Vec<u8>>(2)?)))
+        .map_err(|_| "Could not read vault records for the password health check".to_string())?;
+    let mut entries: Vec<(PasswordHealthItem, Zeroizing<String>)> = Vec::new();
+    for row in rows {
+        let (id, nonce, ciphertext) = row.map_err(|_| "A vault record could not be read".to_string())?;
+        let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &record_aad(&id))?);
+        let envelope: VaultEnvelope = serde_json::from_slice(&plaintext).map_err(|_| "An encrypted vault record has an invalid format".to_string())?;
+        if envelope.version != 1 || envelope.record.id != id { return Err("An encrypted vault record failed integrity checks".into()); }
+        if envelope.record.category == "Login" && !envelope.record.password.is_empty() {
+            entries.push((PasswordHealthItem { id, title: envelope.record.title, category: envelope.record.category }, envelope.record.password));
+        }
+    }
+    let checked = entries.len();
+    let weak = entries.iter().filter(|(_, password)| password.chars().count() < 12).map(|(item, _)| item.clone()).collect();
+    let mut reused_ids = std::collections::HashSet::new();
+    for i in 0..entries.len() { for j in (i + 1)..entries.len() {
+        if entries[i].1.as_str() == entries[j].1.as_str() {
+            reused_ids.insert(entries[i].0.id.clone()); reused_ids.insert(entries[j].0.id.clone());
+        }
+    }}
+    let reused = entries.iter().filter(|(item, _)| reused_ids.contains(&item.id)).map(|(item, _)| item.clone()).collect();
+    Ok(PasswordHealthReport { checked, weak, reused })
+}
+
 pub fn get_record(path: &Path, key: &[u8; KEY_LEN], record_id: &str) -> Result<VaultRecord, String> {
     let connection = connect(path)?;
     let (nonce, ciphertext): (Vec<u8>, Vec<u8>) = connection.query_row(
@@ -609,5 +647,19 @@ mod tests {
         assert_eq!(loaded.password.as_str(), "secret");
     }
 
+    #[test]
+    fn password_health_reports_weak_and_reused_without_returning_secrets() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "a sufficiently long health test passphrase").unwrap();
+        add_record(&path,&key,"Weak".into(),"one".into(),"short".into(),"one.test".into(),"Login".into(),serde_json::json!({})).unwrap();
+        add_record(&path,&key,"Reuse A".into(),"two".into(),"a-long-shared-password".into(),"two.test".into(),"Login".into(),serde_json::json!({})).unwrap();
+        add_record(&path,&key,"Reuse B".into(),"three".into(),"a-long-shared-password".into(),"three.test".into(),"Login".into(),serde_json::json!({})).unwrap();
+        let report = password_health(&path,&key).unwrap();
+        assert_eq!(report.checked,3); assert_eq!(report.weak.len(),1); assert_eq!(report.weak[0].title,"Weak");
+        assert_eq!(report.reused.len(),2);
+        let encoded=serde_json::to_string(&report).unwrap();
+        assert!(!encoded.contains("a-long-shared-password")); assert!(!encoded.contains("short"));
+    }
 
 }

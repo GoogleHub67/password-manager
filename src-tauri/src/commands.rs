@@ -216,6 +216,14 @@ pub fn change_master_password(
     vault::change_master_password(&unlocked.database_path, &unlocked.key, &new_password)
 }
 
+
+#[tauri::command]
+pub fn get_password_health(session: State<'_, VaultSession>) -> Result<vault::PasswordHealthReport, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::password_health(&unlocked.database_path, &unlocked.key)
+}
+
 #[tauri::command]
 pub fn delete_record(session: State<'_, VaultSession>, record_id: String) -> Result<(), String> {
     let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
