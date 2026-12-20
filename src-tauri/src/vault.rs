@@ -141,11 +141,11 @@ pub fn create(path: &Path, password: &str) -> Result<[u8; KEY_LEN], String> {
     let mut vault_key = Zeroizing::new([0u8; KEY_LEN]);
     let mut wrap_nonce = [0u8; NONCE_LEN];
     OsRng.try_fill_bytes(&mut salt).map_err(|_| "Secure random generation failed".to_string())?;
-    OsRng.try_fill_bytes(&mut vault_key).map_err(|_| "Secure random generation failed".to_string())?;
+    OsRng.try_fill_bytes(&mut vault_key[..]).map_err(|_| "Secure random generation failed".to_string())?;
     OsRng.try_fill_bytes(&mut wrap_nonce).map_err(|_| "Secure random generation failed".to_string())?;
 
     let wrapping_key = Zeroizing::new(derive_wrapping_key(password, &salt)?);
-    let wrapped_key = encrypt(&wrapping_key, &wrap_nonce, &vault_key, WRAP_AAD)?;
+    let wrapped_key = encrypt(&wrapping_key, &wrap_nonce, &vault_key[..], WRAP_AAD)?;
 
     let result = (|| {
         let connection = connect(path)?;
