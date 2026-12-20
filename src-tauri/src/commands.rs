@@ -217,6 +217,48 @@ pub fn change_master_password(
 }
 
 
+
+#[tauri::command]
+pub async fn check_password_breaches(session: State<'_, VaultSession>) -> Result<vault::PasswordBreachReport, String> {
+    let candidates = {
+        let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+        let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+        vault::password_hashes(&unlocked.database_path, &unlocked.key)?
+    };
+    let checked = candidates.len();
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(20))
+        .build().map_err(|_| "Could not initialize the secure breach-check connection".to_string())?;
+    let mut ranges: std::collections::HashMap<String, std::collections::HashMap<String, u64>> = std::collections::HashMap::new();
+    for (_, hash) in &candidates {
+        let prefix = hash.get(..5).ok_or_else(|| "A password hash had an invalid format".to_string())?.to_owned();
+        if ranges.contains_key(&prefix) { continue; }
+        let response = client.get(format!("https://api.pwnedpasswords.com/range/{prefix}"))
+            .header("Add-Padding", "true")
+            .header("User-Agent", "MasterKey/1.0.0")
+            .send().await.map_err(|_| "The breach-check service could not be reached. No result was assumed.".to_string())?
+            .error_for_status().map_err(|_| "The breach-check service returned an error. No result was assumed.".to_string())?;
+        let body = response.text().await.map_err(|_| "Could not read the breach-check response".to_string())?;
+        let mut suffixes = std::collections::HashMap::new();
+        for line in body.lines() {
+            if let Some((suffix, count)) = line.trim().split_once(':') {
+                if let Ok(count) = count.trim().parse::<u64>() {
+                    if count > 0 { suffixes.insert(suffix.trim().to_ascii_uppercase(), count); }
+                }
+            }
+        }
+        ranges.insert(prefix, suffixes);
+    }
+    let mut exposed = Vec::new();
+    for (item, hash) in candidates {
+        let prefix = hash.get(..5).ok_or_else(|| "A password hash had an invalid format".to_string())?;
+        let suffix = hash.get(5..).ok_or_else(|| "A password hash had an invalid format".to_string())?;
+        if let Some(count) = ranges.get(prefix).and_then(|range| range.get(suffix)) {
+            exposed.push(vault::PasswordBreachItem { id: item.id, title: item.title, category: item.category, occurrences: *count });
+        }
+    }
+    Ok(vault::PasswordBreachReport { checked, exposed })
+}
+
 #[tauri::command]
 pub fn get_password_health(session: State<'_, VaultSession>) -> Result<vault::PasswordHealthReport, String> {
     let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;

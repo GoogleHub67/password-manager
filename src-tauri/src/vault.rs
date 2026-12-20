@@ -6,6 +6,7 @@ use chacha20poly1305::{
 use rand::{rngs::OsRng, RngCore};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use sha1::{Digest, Sha1};
 use std::path::Path;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -312,6 +313,41 @@ pub struct PasswordHealthItem { pub id: String, pub title: String, pub category:
 pub struct PasswordHealthReport { pub checked: usize, pub weak: Vec<PasswordHealthItem>, pub reused: Vec<PasswordHealthItem> }
 
 /// Audits passwords locally. Secret values never leave this function.
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasswordBreachItem { pub id: String, pub title: String, pub category: String, pub occurrences: u64 }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasswordBreachReport { pub checked: usize, pub exposed: Vec<PasswordBreachItem> }
+
+/// Returns item metadata and SHA-1 hashes for the trusted Rust command only.
+/// Password values and full hashes never cross the command boundary.
+pub fn password_hashes(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<(PasswordHealthItem, Zeroizing<String>)>, String> {
+    let connection = connect(path)?;
+    let mut statement = connection.prepare("SELECT record_id, nonce, ciphertext FROM encrypted_records ORDER BY rowid DESC")
+        .map_err(|_| "Could not read vault records for the breach check".to_string())?;
+    let rows = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?, row.get::<_, Vec<u8>>(2)?)))
+        .map_err(|_| "Could not read vault records for the breach check".to_string())?;
+    let mut candidates = Vec::new();
+    for row in rows {
+        let (id, nonce, ciphertext) = row.map_err(|_| "A vault record could not be read".to_string())?;
+        let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &record_aad(&id))?);
+        let envelope: VaultEnvelope = serde_json::from_slice(&plaintext)
+            .map_err(|_| "An encrypted vault record has an invalid format".to_string())?;
+        if envelope.version != 1 || envelope.record.id != id {
+            return Err("An encrypted vault record failed integrity checks".into());
+        }
+        if envelope.record.category == "Login" && !envelope.record.password.is_empty() {
+            let digest = Sha1::digest(envelope.record.password.as_bytes());
+            let hash = format!("{:X}", digest);
+            candidates.push((PasswordHealthItem { id, title: envelope.record.title, category: envelope.record.category }, Zeroizing::new(hash)));
+        }
+    }
+    Ok(candidates)
+}
+
 pub fn password_health(path: &Path, key: &[u8; KEY_LEN]) -> Result<PasswordHealthReport, String> {
     let connection = connect(path)?;
     let mut statement = connection.prepare("SELECT record_id, nonce, ciphertext FROM encrypted_records ORDER BY rowid DESC")
