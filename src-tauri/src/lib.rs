@@ -2,7 +2,7 @@ mod commands;
 mod vault;
 
 use commands::{
-    add_record, delete_record, get_records, is_unlocked, lock_vault, unlock_vault,
+    add_record, delete_record, get_record, get_records, is_unlocked, lock_vault, unlock_vault,
     vault_exists, create_vault,
 };
 use commands::VaultSession;
@@ -19,6 +19,7 @@ pub fn run() {
             is_unlocked,
             add_record,
             get_records,
+            get_record,
             delete_record
         ])
         .run(tauri::generate_context!())
