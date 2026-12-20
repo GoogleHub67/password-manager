@@ -7,7 +7,7 @@ use rand::{rngs::OsRng, RngCore};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 const FORMAT_VERSION: i64 = 1;
 const KDF_MEMORY_KIB: u32 = 65_536;
@@ -37,6 +37,12 @@ struct VaultEnvelope {
 
 fn connect(path: &Path) -> Result<Connection, String> {
     let connection = Connection::open(path).map_err(|_| "Could not open the vault database".to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+            .map_err(|_| "Could not restrict vault database permissions".to_string())?;
+    }
     connection.execute_batch(
         "PRAGMA journal_mode=DELETE;
          PRAGMA synchronous=FULL;
@@ -110,15 +116,14 @@ pub fn exists(path: &Path) -> Result<bool, String> {
 
 pub fn create(path: &Path, password: &str) -> Result<[u8; KEY_LEN], String> {
     let mut salt = [0u8; SALT_LEN];
-    let mut vault_key = [0u8; KEY_LEN];
+    let mut vault_key = Zeroizing::new([0u8; KEY_LEN]);
     let mut wrap_nonce = [0u8; NONCE_LEN];
     OsRng.try_fill_bytes(&mut salt).map_err(|_| "Secure random generation failed".to_string())?;
     OsRng.try_fill_bytes(&mut vault_key).map_err(|_| "Secure random generation failed".to_string())?;
     OsRng.try_fill_bytes(&mut wrap_nonce).map_err(|_| "Secure random generation failed".to_string())?;
 
-    let mut wrapping_key = derive_wrapping_key(password, &salt)?;
+    let wrapping_key = Zeroizing::new(derive_wrapping_key(password, &salt)?);
     let wrapped_key = encrypt(&wrapping_key, &wrap_nonce, &vault_key, WRAP_AAD)?;
-    wrapping_key.zeroize();
 
     let result = (|| {
         let connection = connect(path)?;
@@ -136,7 +141,7 @@ pub fn create(path: &Path, password: &str) -> Result<[u8; KEY_LEN], String> {
         let _ = std::fs::remove_file(path);
         return Err(error);
     }
-    Ok(vault_key)
+    Ok(*vault_key)
 }
 
 pub fn unlock(path: &Path, password: &str) -> Result<[u8; KEY_LEN], String> {
@@ -150,17 +155,13 @@ pub fn unlock(path: &Path, password: &str) -> Result<[u8; KEY_LEN], String> {
     if version != FORMAT_VERSION || salt.len() != SALT_LEN || nonce.len() != NONCE_LEN {
         return Err("This vault format is unsupported or damaged".into());
     }
-    let mut wrapping_key = derive_wrapping_key(password, &salt)?;
-    let decrypted = decrypt(&wrapping_key, &nonce, &wrapped, WRAP_AAD);
-    wrapping_key.zeroize();
-    let plaintext = decrypted?;
+    let wrapping_key = Zeroizing::new(derive_wrapping_key(password, &salt)?);
+    let plaintext = Zeroizing::new(decrypt(&wrapping_key, &nonce, &wrapped, WRAP_AAD)?);
     if plaintext.len() != KEY_LEN {
         return Err("Vault key material is invalid".into());
     }
     let mut key = [0u8; KEY_LEN];
     key.copy_from_slice(&plaintext);
-    let mut plaintext = plaintext;
-    plaintext.zeroize();
     Ok(key)
 }
 
@@ -183,11 +184,10 @@ pub fn add_record(
         category,
     };
     let envelope = VaultEnvelope { version: 1, record: record.clone() };
-    let mut plaintext = serde_json::to_vec(&envelope).map_err(|_| "Could not encode the vault record".to_string())?;
+    let plaintext = Zeroizing::new(serde_json::to_vec(&envelope).map_err(|_| "Could not encode the vault record".to_string())?);
     let mut nonce = [0u8; NONCE_LEN];
     OsRng.try_fill_bytes(&mut nonce).map_err(|_| "Secure random generation failed".to_string())?;
     let ciphertext = encrypt(key, &nonce, &plaintext, &record_aad(&record.id))?;
-    plaintext.zeroize();
     let connection = connect(path)?;
     connection.execute(
         "INSERT INTO encrypted_records (record_id, nonce, ciphertext) VALUES (?1, ?2, ?3)",
@@ -208,10 +208,9 @@ pub fn get_records(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<VaultRecord>,
     let mut records = Vec::new();
     for row in rows {
         let (id, nonce, ciphertext) = row.map_err(|_| "A vault record could not be read".to_string())?;
-        let mut plaintext = decrypt(key, &nonce, &ciphertext, &record_aad(&id))?;
+        let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &record_aad(&id))?);
         let envelope: VaultEnvelope = serde_json::from_slice(&plaintext)
             .map_err(|_| "An encrypted vault record has an invalid format".to_string())?;
-        plaintext.zeroize();
         if envelope.version != 1 || envelope.record.id != id {
             return Err("An encrypted vault record failed integrity checks".into());
         }
