@@ -29,10 +29,16 @@ pub struct VaultRecord {
     pub category: String,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 struct VaultEnvelope {
     version: u8,
     record: VaultRecord,
+}
+
+#[derive(Serialize)]
+struct VaultEnvelopeRef<'a> {
+    version: u8,
+    record: &'a VaultRecord,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -199,7 +205,7 @@ pub fn add_record(
         website,
         category,
     };
-    let envelope = VaultEnvelope { version: 1, record: record.clone() };
+    let envelope = VaultEnvelopeRef { version: 1, record: &record };
     let plaintext = Zeroizing::new(serde_json::to_vec(&envelope).map_err(|_| "Could not encode the vault record".to_string())?);
     let mut nonce = [0u8; NONCE_LEN];
     OsRng.try_fill_bytes(&mut nonce).map_err(|_| "Secure random generation failed".to_string())?;
