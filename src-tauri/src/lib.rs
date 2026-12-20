@@ -1,6 +1,26 @@
+mod commands;
+mod vault;
+
+use commands::{
+    add_record, delete_record, get_records, is_unlocked, lock_vault, unlock_vault,
+    vault_exists, create_vault,
+};
+use commands::VaultSession;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(VaultSession::default())
+        .invoke_handler(tauri::generate_handler![
+            vault_exists,
+            create_vault,
+            unlock_vault,
+            lock_vault,
+            is_unlocked,
+            add_record,
+            get_records,
+            delete_record
+        ])
         .run(tauri::generate_context!())
         .expect("error while running MasterKey");
 }
