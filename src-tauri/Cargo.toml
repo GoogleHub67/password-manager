@@ -1,0 +1,16 @@
+[package]
+name = "masterkey"
+version = "1.0.0"
+description = "MasterKey local-first password and secrets manager"
+authors = ["MasterKey contributors"]
+edition = "2021"
+
+[lib]
+name = "masterkey_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2" }
+
+[dependencies]
+tauri = { version = "2" }
