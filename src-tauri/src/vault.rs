@@ -629,15 +629,22 @@ pub fn get_clipboard_entry(path: &Path, key: &[u8; KEY_LEN], id: i64) -> Result<
 
 pub fn delete_clipboard_entry(path: &Path, id: i64) -> Result<(), String> {
     let connection = connect(path)?;
-    let changed = connection.execute("DELETE FROM encrypted_clipboard_history WHERE clipboard_id=?1", [id])
+    let changed = connection
+        .execute(
+            "DELETE FROM encrypted_clipboard_history WHERE clipboard_id=?1",
+            [id],
+        )
         .map_err(|_| "Could not delete clipboard history entry".to_string())?;
-    if changed == 0 { return Err("Clipboard history entry was not found".into()); }
+    if changed == 0 {
+        return Err("Clipboard history entry was not found".into());
+    }
     Ok(())
 }
 
 pub fn clear_clipboard_history(path: &Path) -> Result<(), String> {
     let connection = connect(path)?;
-    connection.execute("DELETE FROM encrypted_clipboard_history", [])
+    connection
+        .execute("DELETE FROM encrypted_clipboard_history", [])
         .map_err(|_| "Could not clear clipboard history".to_string())?;
     Ok(())
 }
@@ -645,7 +652,6 @@ pub fn clear_clipboard_history(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn clipboard_history_is_encrypted_and_metadata_only() {
@@ -658,9 +664,14 @@ mod tests {
         assert_eq!(listing.len(), 1);
         assert_eq!(listing[0].id, saved.id);
         assert!(!serde_json::to_string(&listing).unwrap().contains(secret));
-        assert_eq!(get_clipboard_entry(&path, &key, saved.id).unwrap().as_str(), secret);
+        assert_eq!(
+            get_clipboard_entry(&path, &key, saved.id).unwrap().as_str(),
+            secret
+        );
         let bytes = std::fs::read(&path).unwrap();
-        assert!(!bytes.windows(secret.len()).any(|window| window == secret.as_bytes()));
+        assert!(!bytes
+            .windows(secret.len())
+            .any(|window| window == secret.as_bytes()));
     }
 
     #[test]
@@ -672,7 +683,9 @@ mod tests {
         let second = add_clipboard_entry(&path, &key, "second value").unwrap();
         let connection = connect(&path).unwrap();
         let nonces: Vec<Vec<u8>> = {
-            let mut statement = connection.prepare("SELECT nonce FROM encrypted_clipboard_history ORDER BY clipboard_id").unwrap();
+            let mut statement = connection
+                .prepare("SELECT nonce FROM encrypted_clipboard_history ORDER BY clipboard_id")
+                .unwrap();
             let rows = statement.query_map([], |row| row.get(0)).unwrap();
             rows.collect::<Result<Vec<_>, _>>().unwrap()
         };
@@ -724,7 +737,10 @@ mod tests {
 
     #[test]
     fn folder_paths_are_normalized_and_validated() {
-        assert_eq!(normalize_folder_path("  Personal / Finance / Banking  ").unwrap(), "Personal/Finance/Banking");
+        assert_eq!(
+            normalize_folder_path("  Personal / Finance / Banking  ").unwrap(),
+            "Personal/Finance/Banking"
+        );
         assert_eq!(normalize_folder_path("").unwrap(), "");
         assert!(normalize_folder_path("Personal//Banking").is_err());
         assert!(normalize_folder_path("../Secrets").is_err());
@@ -737,11 +753,20 @@ mod tests {
         let path = directory.path().join("vault.sqlite3");
         let key = create(&path, "another sufficiently long passphrase").unwrap();
         add_record(
-            &path, &key, "DistinctiveTitle".into(), "distinctive-user".into(),
-            "distinctive-secret".into(), "example.test".into(), "Login".into(), serde_json::json!({}),
-        ).unwrap();
+            &path,
+            &key,
+            "DistinctiveTitle".into(),
+            "distinctive-user".into(),
+            "distinctive-secret".into(),
+            "example.test".into(),
+            "Login".into(),
+            serde_json::json!({}),
+        )
+        .unwrap();
         let bytes = std::fs::read(&path).unwrap();
-        assert!(!bytes.windows(b"distinctive-secret".len()).any(|w| w == b"distinctive-secret"));
+        assert!(!bytes
+            .windows(b"distinctive-secret".len())
+            .any(|w| w == b"distinctive-secret"));
         assert!(!bytes
             .windows(b"DistinctiveTitle".len())
             .any(|w| w == b"DistinctiveTitle"));
