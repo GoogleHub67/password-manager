@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 type VaultRecord = {
@@ -10,7 +10,7 @@ type VaultRecord = {
   category: string;
 };
 
-const page: React.CSSProperties = {
+const page: CSSProperties = {
   minHeight: "100vh", display: "grid", placeItems: "center",
   background: "#0b1020", color: "#e8ecf7", padding: 24,
   fontFamily: "Inter, system-ui, sans-serif",
