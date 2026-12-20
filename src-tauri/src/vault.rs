@@ -317,6 +317,7 @@ pub fn update_record(
         username: record.username,
         website: record.website,
         category: record.category,
+        is_favorite: record.extra_fields.get("favorite").and_then(serde_json::Value::as_bool).unwrap_or(false),
     })
 }
 
