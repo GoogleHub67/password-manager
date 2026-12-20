@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 use zeroize::Zeroizing;
+use totp_rs::{Algorithm, Secret, TOTP};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Default)]
 pub struct VaultSession {
@@ -74,6 +76,48 @@ pub fn reauthenticate_vault(
     let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
     let _verified_key = Zeroizing::new(vault::unlock(&unlocked.database_path, &master_password)?);
     Ok(())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TotpCode {
+    pub code: String,
+    pub expires_in: u64,
+}
+
+#[tauri::command]
+pub fn generate_totp(
+    session: State<'_, VaultSession>,
+    record_id: String,
+) -> Result<TotpCode, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    let record = vault::get_record(&unlocked.database_path, &unlocked.key, &record_id)?;
+    let secret = record.extra_fields.get("totp")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "This login does not contain an authenticator key".to_string())?
+        .trim();
+    if secret.is_empty() {
+        return Err("This login does not contain an authenticator key".into());
+    }
+
+    let totp = if secret.starts_with("otpauth://") {
+        TOTP::from_url(secret).map_err(|_| "The authenticator URL is invalid".to_string())?
+    } else {
+        let bytes = Secret::Encoded(secret.to_string()).to_bytes()
+            .map_err(|_| "The authenticator key must be valid Base32 or an otpauth URL".to_string())?;
+        TOTP::new(Algorithm::SHA1, 6, 1, 30, bytes, None, String::new())
+            .map_err(|_| "The authenticator key is invalid or too short".to_string())?
+    };
+
+    let code = totp.generate_current()
+        .map_err(|_| "The system clock could not generate an authenticator code".to_string())?;
+    let next_step = totp.next_step_current()
+        .map_err(|_| "The system clock could not calculate the code expiry".to_string())?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)
+        .map_err(|_| "The system clock is earlier than the Unix epoch".to_string())?.as_secs();
+
+    Ok(TotpCode { code, expires_in: next_step.saturating_sub(now) })
 }
 
 #[tauri::command]
