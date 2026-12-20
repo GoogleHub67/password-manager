@@ -32,6 +32,7 @@ export default function App() {
   const [pending,setPending]=useState(""), [reauth,setReauth]=useState("");\n  const [totpCode,setTotpCode]=useState<TotpCode|null>(null);
   const [error,setError]=useState(""), [busy,setBusy]=useState(false);
   useEffect(()=>{invoke<boolean>("vault_exists").then(setExists).catch(e=>setError(String(e)));},[]);
+  useEffect(()=>{if(!totpCode)return;const timer=window.setInterval(()=>setTotpCode(current=>current?{...current,expiresIn:Math.max(0,current.expiresIn-1)}:null),1000);return()=>window.clearInterval(timer);},[totpCode?.code]);
   async function refresh(){setRecords(await invoke<Summary[]>("get_records"));}
   async function authenticate(e:FormEvent){e.preventDefault();setError("");if(!exists&&master!==confirm){setError("The master passwords do not match.");return;}setBusy(true);try{if(exists)await invoke("unlock_vault",{masterPassword:master});else{await invoke("create_vault",{masterPassword:master});setExists(true);}setMaster("");setConfirm("");await refresh();setUnlocked(true);}catch(e){setError(String(e));}finally{setBusy(false);}}
   async function openRecord(r:Summary){if(r.category==="Secure Note"){setPending(r.id);setReauth("");return;}await loadRecord(r.id);}
