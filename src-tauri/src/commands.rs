@@ -1,4 +1,4 @@
-use crate::vault::{self, VaultRecord};
+use crate::vault::{self, VaultRecord, VaultRecordSummary};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
@@ -78,7 +78,7 @@ pub fn add_record(
     password: String,
     website: String,
     category: String,
-) -> Result<VaultRecord, String> {
+) -> Result<VaultRecordSummary, String> {
     let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
     let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
     vault::add_record(&unlocked.database_path, &unlocked.key, title, username, password, website, category)
@@ -89,6 +89,13 @@ pub fn get_records(session: State<'_, VaultSession>) -> Result<Vec<VaultRecord>,
     let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
     let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
     vault::get_records(&unlocked.database_path, &unlocked.key)
+}
+
+#[tauri::command]
+pub fn get_record(session: State<'_, VaultSession>, record_id: String) -> Result<VaultRecord, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::get_record(&unlocked.database_path, &unlocked.key, &record_id)
 }
 
 #[tauri::command]
