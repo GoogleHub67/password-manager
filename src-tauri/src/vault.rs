@@ -28,6 +28,8 @@ pub struct VaultRecord {
     pub website: String,
     pub category: String,
     #[serde(default)]
+    pub favorite: bool,
+    #[serde(default)]
     pub extra_fields: serde_json::Value,
 }
 
@@ -51,7 +53,14 @@ pub struct VaultRecordSummary {
     pub username: String,
     pub website: String,
     pub category: String,
+    #[serde(rename = "favorite", default)]
     pub is_favorite: bool,
+}
+
+#[derive(Deserialize)]
+struct VaultSummaryEnvelope {
+    version: u8,
+    record: VaultRecordSummary,
 }
 
 fn connect(path: &Path) -> Result<Connection, String> {
@@ -202,6 +211,7 @@ pub fn add_record(
         password: Zeroizing::new(password),
         website,
         category,
+        favorite,
         extra_fields,
     };
     let envelope = VaultEnvelopeRef { version: 1, record: &record };
@@ -220,7 +230,7 @@ pub fn add_record(
         username: record.username,
         website: record.website,
         category: record.category,
-        is_favorite: record.extra_fields.get("favorite").and_then(serde_json::Value::as_bool).unwrap_or(false),
+        is_favorite: record.favorite,
     })
 }
 
@@ -237,20 +247,12 @@ pub fn get_records(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<VaultRecordSu
     for row in rows {
         let (id, nonce, ciphertext) = row.map_err(|_| "A vault record could not be read".to_string())?;
         let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &record_aad(&id))?);
-        let envelope: VaultEnvelope = serde_json::from_slice(&plaintext)
+        let envelope: VaultSummaryEnvelope = serde_json::from_slice(&plaintext)
             .map_err(|_| "An encrypted vault record has an invalid format".to_string())?;
         if envelope.version != 1 || envelope.record.id != id {
             return Err("An encrypted vault record failed integrity checks".into());
         }
-        let record = envelope.record;
-        records.push(VaultRecordSummary {
-            id: record.id,
-            title: record.title,
-            username: record.username,
-            website: record.website,
-            category: record.category,
-            is_favorite: record.extra_fields.get("favorite").and_then(serde_json::Value::as_bool).unwrap_or(false),
-        });
+        records.push(envelope.record);
     }
     Ok(records)
 }
@@ -285,6 +287,7 @@ pub fn update_record(
     if title.trim().is_empty() {
         return Err("An item title is required".into());
     }
+    let favorite = extra_fields.get("favorite").and_then(serde_json::Value::as_bool).unwrap_or(false);
     let record = VaultRecord {
         id: record_id,
         title,
@@ -292,6 +295,7 @@ pub fn update_record(
         password: Zeroizing::new(password),
         website,
         category,
+        favorite,
         extra_fields,
     };
     let envelope = VaultEnvelopeRef { version: 1, record: &record };
@@ -317,7 +321,7 @@ pub fn update_record(
         username: record.username,
         website: record.website,
         category: record.category,
-        is_favorite: record.extra_fields.get("favorite").and_then(serde_json::Value::as_bool).unwrap_or(false),
+        is_favorite: record.favorite,
     })
 }
 
