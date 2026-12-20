@@ -2,47 +2,43 @@
 
 ## Current status
 
-This is a proposed architecture for an early scaffold. It is not a finalized cryptographic design.
+The first local vault-engine milestone is implemented on the development branch. The implementation is not yet production-ready or independently audited. See [SECURITY-ENGINE.md](SECURITY-ENGINE.md).
 
 ## Components
 
 | Component | Responsibility | Constraint |
 | --- | --- | --- |
-| Tauri 2 | Desktop shell and IPC boundary | Expose only narrowly scoped commands |
-| Rust | Security-sensitive core and OS integration | Keep small, testable, and reviewable |
-| TypeScript + React | Desktop UI and browser extension | Never treat frontend state as a security boundary |
-| SQL database | Structured local persistence | Use an encrypted database configuration for production |
+| Tauri 2 | Desktop shell and IPC boundary | Expose only narrow typed commands |
+| Rust | Key derivation, authenticated encryption, vault operations, SQLite access | Security-critical code stays small, tested, and reviewable |
+| TypeScript + React | Desktop interface and browser extension | Frontend state is not a security boundary |
+| SQLite | Local record persistence | Secret fields are encrypted by the Rust core; database file itself is not SQLCipher-encrypted |
 | Python | Optional auxiliary services | Not required for app startup |
 | Scala | Optional on-demand classification | Not a persistent background JVM |
 
-## Data flow direction
+## Data flow
 
-The UI should call a narrow Rust command/API layer. The Rust core owns authorization checks and security-sensitive operations. Auxiliary Python or Scala processes, if ever needed, must receive only the minimum data required and must not become alternate sources of truth.
+The UI invokes a narrow Tauri command layer. Rust owns key derivation, encryption/decryption, session key handling, record validation, and database operations. The unlocked vault key remains in the Rust process session and is not returned to the frontend.
 
-The encrypted vault is the source of truth. Avoid storing the same vault state in multiple independent databases.
+Decrypted record objects are returned to the UI only while the vault is unlocked. The frontend must not log, cache in browser storage, or persist those values independently.
+
+Python and Scala are optional and must not become alternate sources of truth.
 
 ## Storage boundary
 
-The initial migration defines only an opaque encrypted-record envelope. It intentionally does not define plaintext username, password, URL, title, or note columns.
+The current SQLite schema stores vault metadata plus encrypted record envelopes. Record titles, usernames, passwords, websites, and categories are serialized inside authenticated ciphertext. The database still exposes record count, random record IDs, schema, and some filesystem metadata.
 
-A production implementation must decide whether to use SQLCipher or another reviewed encrypted-storage design. Encrypting selected columns is not equivalent to encrypting a database file. SQLite journals, WAL files, temporary files, backups, indexes, and metadata must be included in the storage threat model.
+SQLite is not currently SQLCipher-encrypted. Journal/WAL, temporary-file, backup, snapshot, and metadata leakage require further threat-model work. The current implementation uses DELETE journaling, FULL synchronous mode, secure_delete, in-memory SQLite temp storage, and restrictive Unix database-file permissions as defense-in-depth measures, not as a substitute for full-database encryption.
 
 ## Cryptography boundary
 
-Do not implement cryptographic primitives in the frontend, Python, or Scala. A small Rust security core should use established, maintained cryptographic libraries and documented protocols.
+The current v1 implementation uses:
+- Argon2id with a per-vault random salt and configured memory/time costs to derive a wrapping key.
+- A random 256-bit vault key, wrapped with XChaCha20-Poly1305.
+- XChaCha20-Poly1305 with a fresh random 192-bit nonce for each encrypted record.
+- Authenticated associated data binding each ciphertext to its record identifier.
+- Versioned encrypted record envelopes.
 
-Before implementation, document:
-- Threat model and attacker capabilities.
-- Password-based key derivation and calibration strategy.
-- Key hierarchy and key wrapping.
-- Authenticated encryption and nonce lifecycle.
-- Per-item key strategy, if retained.
-- Metadata confidentiality and leakage.
-- Memory handling and lock behavior.
-- Recovery and key rotation.
-- Backup, import, export, and migration security.
-
-No cryptographic algorithm or parameter choice is approved merely by appearing in a placeholder or example.
+These choices are an initial implementation, not an independent cryptographic approval. Parameters require benchmarking across supported platforms and review. Do not implement cryptographic primitives in the frontend, Python, or Scala.
 
 ## Tauri boundary
 
@@ -53,10 +49,10 @@ No cryptographic algorithm or parameter choice is approved merely by appearing i
 - Keep capabilities and permissions minimal.
 - Review browser-to-desktop communication as a separate trust boundary.
 
+## Remaining security work
+
+Threat-model review, independent crypto review, key rotation, encrypted backups/recovery, secure-note authorization, clipboard controls, browser integration, sharing, synchronization, and full-database/metadata protection remain future milestones.
+
 ## Optional components
 
 Python and Scala are optional and must be invoked only when a real feature requires them. Avoid a permanently running Python service or JVM on resource-constrained devices.
-
-## Build strategy
-
-The first milestone is a launchable desktop shell and documented module boundaries. Vault cryptography, clipboard capture, autofill, sharing, and synchronization are later security-reviewed milestones.
