@@ -284,7 +284,8 @@ mod tests {
         let records = get_records(&path, &unlocked).unwrap();
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].id, saved.id);
-        assert_eq!(records[0].password, "not-a-real-password");
+        let retrieved = get_record(&path, &unlocked, &saved.id).unwrap();
+        assert_eq!(retrieved.password, "not-a-real-password");
         assert!(unlock(&path, "incorrect passphrase").is_err());
     }
 
