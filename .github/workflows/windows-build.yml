@@ -78,6 +78,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Generate platform icons
+        run: npm run tauri -- icon src-tauri/icons/icon.svg
+
       - name: Build frontend
         run: npm run build
 
@@ -114,17 +117,15 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK components
+      - name: Configure preinstalled Android SDK
         run: |
-          sdkmanager --install \
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             "platform-tools" \
             "platforms;android-35" \
-            "build-tools;35.0.0" \
-            "ndk;27.2.12479018"
-          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+            "build-tools;35.0.0"
+          echo "NDK_HOME=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
 
       - name: Set up stable Rust with Android target
         uses: dtolnay/rust-toolchain@stable
@@ -133,6 +134,9 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm install --no-audit --no-fund
+
+      - name: Generate Android app icons
+        run: npm run tauri -- icon src-tauri/icons/icon.svg
 
       - name: Initialize Tauri Android project
         run: npm run tauri android init -- --ci
