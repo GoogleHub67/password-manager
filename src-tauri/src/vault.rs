@@ -330,7 +330,7 @@ pub fn update_record(
     let folder = normalize_folder_path(extra_fields.get("folder").and_then(serde_json::Value::as_str).unwrap_or(""))?;
     let record = VaultRecord {
         id: record_id, title, username, password: Zeroizing::new(password), website,
-        category, favorite, tags, expires_at, extra_fields,
+        category, favorite, tags, expires_at, folder, extra_fields,
     };
     let envelope = VaultEnvelopeRef { version: 1, record: &record };
     let plaintext = Zeroizing::new(serde_json::to_vec(&envelope)
