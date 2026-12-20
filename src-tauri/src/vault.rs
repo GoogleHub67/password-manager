@@ -1,0 +1,265 @@
+use argon2::{Algorithm, Argon2, Params, Version};
+use chacha20poly1305::{
+    aead::{Aead, KeyInit, Payload},
+    XChaCha20Poly1305, XNonce,
+};
+use rand::{rngs::OsRng, RngCore};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use zeroize::Zeroize;
+
+const FORMAT_VERSION: i64 = 1;
+const KDF_MEMORY_KIB: u32 = 65_536;
+const KDF_ITERATIONS: u32 = 3;
+const KDF_LANES: u32 = 1;
+const SALT_LEN: usize = 16;
+const NONCE_LEN: usize = 24;
+const KEY_LEN: usize = 32;
+const WRAP_AAD: &[u8] = b"MasterKey vault-key wrap v1";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultRecord {
+    pub id: String,
+    pub title: String,
+    pub username: String,
+    pub password: String,
+    pub website: String,
+    pub category: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct VaultEnvelope {
+    version: u8,
+    record: VaultRecord,
+}
+
+fn connect(path: &Path) -> Result<Connection, String> {
+    let connection = Connection::open(path).map_err(|_| "Could not open the vault database".to_string())?;
+    connection.execute_batch(
+        "PRAGMA journal_mode=DELETE;
+         PRAGMA synchronous=FULL;
+         PRAGMA secure_delete=ON;
+         PRAGMA temp_store=MEMORY;
+         PRAGMA foreign_keys=ON;",
+    ).map_err(|_| "Could not configure the vault database safely".to_string())?;
+    Ok(connection)
+}
+
+fn create_schema(connection: &Connection) -> Result<(), String> {
+    connection.execute_batch(
+        "CREATE TABLE vault_meta (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            format_version INTEGER NOT NULL,
+            kdf_salt BLOB NOT NULL,
+            wrap_nonce BLOB NOT NULL,
+            wrapped_vault_key BLOB NOT NULL
+         );
+         CREATE TABLE encrypted_records (
+            record_id TEXT PRIMARY KEY NOT NULL,
+            nonce BLOB NOT NULL,
+            ciphertext BLOB NOT NULL
+         );",
+    ).map_err(|_| "Could not initialize the vault database".to_string())
+}
+
+fn derive_wrapping_key(password: &str, salt: &[u8]) -> Result<[u8; KEY_LEN], String> {
+    let params = Params::new(KDF_MEMORY_KIB, KDF_ITERATIONS, KDF_LANES, Some(KEY_LEN))
+        .map_err(|_| "Invalid key-derivation configuration".to_string())?;
+    let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
+    let mut key = [0u8; KEY_LEN];
+    argon.hash_password_into(password.as_bytes(), salt, &mut key)
+        .map_err(|_| "Could not derive the vault key".to_string())?;
+    Ok(key)
+}
+
+fn encrypt(key: &[u8; KEY_LEN], nonce: &[u8; NONCE_LEN], plaintext: &[u8], aad: &[u8]) -> Result<Vec<u8>, String> {
+    let cipher = XChaCha20Poly1305::new_from_slice(key)
+        .map_err(|_| "Invalid encryption key".to_string())?;
+    cipher.encrypt(XNonce::from_slice(nonce), Payload { msg: plaintext, aad })
+        .map_err(|_| "Vault encryption failed".to_string())
+}
+
+fn decrypt(key: &[u8; KEY_LEN], nonce: &[u8], ciphertext: &[u8], aad: &[u8]) -> Result<Vec<u8>, String> {
+    if nonce.len() != NONCE_LEN {
+        return Err("Vault data is invalid or corrupted".into());
+    }
+    let cipher = XChaCha20Poly1305::new_from_slice(key)
+        .map_err(|_| "Invalid encryption key".to_string())?;
+    cipher.decrypt(XNonce::from_slice(nonce), Payload { msg: ciphertext, aad })
+        .map_err(|_| "Vault data could not be authenticated. The password may be incorrect or the vault may be damaged.".to_string())
+}
+
+fn record_aad(id: &str) -> Vec<u8> {
+    let mut aad = b"MasterKey record v1:".to_vec();
+    aad.extend_from_slice(id.as_bytes());
+    aad
+}
+
+pub fn exists(path: &Path) -> Result<bool, String> {
+    if !path.exists() { return Ok(false); }
+    let connection = connect(path)?;
+    let found: Option<i64> = connection.query_row(
+        "SELECT format_version FROM vault_meta WHERE id=1",
+        [],
+        |row| row.get(0),
+    ).optional().map_err(|_| "The vault database is unreadable".to_string())?;
+    Ok(found.is_some())
+}
+
+pub fn create(path: &Path, password: &str) -> Result<[u8; KEY_LEN], String> {
+    let mut salt = [0u8; SALT_LEN];
+    let mut vault_key = [0u8; KEY_LEN];
+    let mut wrap_nonce = [0u8; NONCE_LEN];
+    OsRng.try_fill_bytes(&mut salt).map_err(|_| "Secure random generation failed".to_string())?;
+    OsRng.try_fill_bytes(&mut vault_key).map_err(|_| "Secure random generation failed".to_string())?;
+    OsRng.try_fill_bytes(&mut wrap_nonce).map_err(|_| "Secure random generation failed".to_string())?;
+
+    let mut wrapping_key = derive_wrapping_key(password, &salt)?;
+    let wrapped_key = encrypt(&wrapping_key, &wrap_nonce, &vault_key, WRAP_AAD)?;
+    wrapping_key.zeroize();
+
+    let result = (|| {
+        let connection = connect(path)?;
+        create_schema(&connection)?;
+        connection.execute(
+            "INSERT INTO vault_meta (id, format_version, kdf_salt, wrap_nonce, wrapped_vault_key)
+             VALUES (1, ?1, ?2, ?3, ?4)",
+            params![FORMAT_VERSION, salt.as_slice(), wrap_nonce.as_slice(), wrapped_key],
+        ).map_err(|_| "Could not save vault metadata".to_string())?;
+        Ok::<(), String>(())
+    })();
+
+    if let Err(error) = result {
+        vault_key.zeroize();
+        let _ = std::fs::remove_file(path);
+        return Err(error);
+    }
+    Ok(vault_key)
+}
+
+pub fn unlock(path: &Path, password: &str) -> Result<[u8; KEY_LEN], String> {
+    if !path.exists() { return Err("No vault exists on this device yet".into()); }
+    let connection = connect(path)?;
+    let (version, salt, nonce, wrapped): (i64, Vec<u8>, Vec<u8>, Vec<u8>) = connection.query_row(
+        "SELECT format_version, kdf_salt, wrap_nonce, wrapped_vault_key FROM vault_meta WHERE id=1",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    ).map_err(|_| "Vault metadata is missing or damaged".to_string())?;
+    if version != FORMAT_VERSION || salt.len() != SALT_LEN || nonce.len() != NONCE_LEN {
+        return Err("This vault format is unsupported or damaged".into());
+    }
+    let mut wrapping_key = derive_wrapping_key(password, &salt)?;
+    let decrypted = decrypt(&wrapping_key, &nonce, &wrapped, WRAP_AAD);
+    wrapping_key.zeroize();
+    let plaintext = decrypted?;
+    if plaintext.len() != KEY_LEN {
+        return Err("Vault key material is invalid".into());
+    }
+    let mut key = [0u8; KEY_LEN];
+    key.copy_from_slice(&plaintext);
+    let mut plaintext = plaintext;
+    plaintext.zeroize();
+    Ok(key)
+}
+
+pub fn add_record(
+    path: &Path,
+    key: &[u8; KEY_LEN],
+    title: String,
+    username: String,
+    password: String,
+    website: String,
+    category: String,
+) -> Result<VaultRecord, String> {
+    if title.trim().is_empty() { return Err("An item title is required".into()); }
+    let record = VaultRecord {
+        id: uuid::Uuid::new_v4().to_string(),
+        title,
+        username,
+        password,
+        website,
+        category,
+    };
+    let envelope = VaultEnvelope { version: 1, record: record.clone() };
+    let mut plaintext = serde_json::to_vec(&envelope).map_err(|_| "Could not encode the vault record".to_string())?;
+    let mut nonce = [0u8; NONCE_LEN];
+    OsRng.try_fill_bytes(&mut nonce).map_err(|_| "Secure random generation failed".to_string())?;
+    let ciphertext = encrypt(key, &nonce, &plaintext, &record_aad(&record.id))?;
+    plaintext.zeroize();
+    let connection = connect(path)?;
+    connection.execute(
+        "INSERT INTO encrypted_records (record_id, nonce, ciphertext) VALUES (?1, ?2, ?3)",
+        params![record.id, nonce.as_slice(), ciphertext],
+    ).map_err(|_| "Could not save the encrypted vault record".to_string())?;
+    Ok(record)
+}
+
+pub fn get_records(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<VaultRecord>, String> {
+    let connection = connect(path)?;
+    let mut statement = connection.prepare(
+        "SELECT record_id, nonce, ciphertext FROM encrypted_records ORDER BY rowid DESC"
+    ).map_err(|_| "Could not read vault records".to_string())?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?, row.get::<_, Vec<u8>>(2)?))
+    }).map_err(|_| "Could not read vault records".to_string())?;
+
+    let mut records = Vec::new();
+    for row in rows {
+        let (id, nonce, ciphertext) = row.map_err(|_| "A vault record could not be read".to_string())?;
+        let mut plaintext = decrypt(key, &nonce, &ciphertext, &record_aad(&id))?;
+        let envelope: VaultEnvelope = serde_json::from_slice(&plaintext)
+            .map_err(|_| "An encrypted vault record has an invalid format".to_string())?;
+        plaintext.zeroize();
+        if envelope.version != 1 || envelope.record.id != id {
+            return Err("An encrypted vault record failed integrity checks".into());
+        }
+        records.push(envelope.record);
+    }
+    Ok(records)
+}
+
+pub fn delete_record(path: &Path, record_id: &str) -> Result<(), String> {
+    let connection = connect(path)?;
+    connection.execute("DELETE FROM encrypted_records WHERE record_id=?1", [record_id])
+        .map_err(|_| "Could not delete the vault record".to_string())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vault_round_trip_and_wrong_password_rejection() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "a sufficiently long test passphrase").unwrap();
+        let saved = add_record(
+            &path, &key, "Test account".into(), "test-user".into(),
+            "not-a-real-password".into(), "example.test".into(), "Login".into(),
+        ).unwrap();
+
+        let unlocked = unlock(&path, "a sufficiently long test passphrase").unwrap();
+        let records = get_records(&path, &unlocked).unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].id, saved.id);
+        assert_eq!(records[0].password, "not-a-real-password");
+        assert!(unlock(&path, "incorrect passphrase").is_err());
+    }
+
+    #[test]
+    fn record_ciphertext_is_not_plaintext() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "another sufficiently long passphrase").unwrap();
+        add_record(
+            &path, &key, "DistinctiveTitle".into(), "distinctive-user".into(),
+            "distinctive-secret".into(), "example.test".into(), "Login".into(),
+        ).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(!bytes.windows(b"distinctive-secret".len()).any(|w| w == b"distinctive-secret"));
+        assert!(!bytes.windows(b"DistinctiveTitle".len()).any(|w| w == b"DistinctiveTitle"));
+    }
+}
