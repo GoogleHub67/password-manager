@@ -1,0 +1,106 @@
+use crate::vault::{self, VaultRecord, VaultRecordSummary};
+use std::path::PathBuf;
+use std::sync::Mutex;
+use tauri::{AppHandle, Manager, State};
+use zeroize::Zeroizing;
+
+#[derive(Default)]
+pub struct VaultSession {
+    unlocked: Mutex<Option<UnlockedVault>>,
+}
+
+struct UnlockedVault {
+    key: Zeroizing<[u8; 32]>,
+    database_path: PathBuf,
+}
+
+fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let directory = app.path().app_data_dir().map_err(|_| "Could not locate MasterKey's application data directory".to_string())?;
+    std::fs::create_dir_all(&directory).map_err(|_| "Could not create MasterKey's application data directory".to_string())?;
+    Ok(directory.join("vault.sqlite3"))
+}
+
+#[tauri::command]
+pub fn vault_exists(app: AppHandle) -> Result<bool, String> {
+    vault::exists(&database_path(&app)?)
+}
+
+#[tauri::command]
+pub fn create_vault(app: AppHandle, session: State<'_, VaultSession>, master_password: String) -> Result<(), String> {
+    let master_password = Zeroizing::new(master_password);
+    if master_password.chars().count() < 12 {
+        return Err("The master password must contain at least 12 characters".into());
+    }
+    let mut guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    if guard.is_some() {
+        return Err("The vault is already unlocked".into());
+    }
+    let path = database_path(&app)?;
+    if path.exists() {
+        return Err("A vault database already exists. Use the unlock operation instead.".into());
+    }
+    let key = vault::create(&path, &master_password)?;
+    *guard = Some(UnlockedVault { key: Zeroizing::new(key), database_path: path });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn unlock_vault(app: AppHandle, session: State<'_, VaultSession>, master_password: String) -> Result<(), String> {
+    let master_password = Zeroizing::new(master_password);
+    let mut guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    if guard.is_some() {
+        return Ok(());
+    }
+    let path = database_path(&app)?;
+    let key = vault::unlock(&path, &master_password)?;
+    *guard = Some(UnlockedVault { key: Zeroizing::new(key), database_path: path });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn lock_vault(session: State<'_, VaultSession>) -> Result<(), String> {
+    let mut guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    *guard = None;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn is_unlocked(session: State<'_, VaultSession>) -> Result<bool, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    Ok(guard.is_some())
+}
+
+#[tauri::command]
+pub fn add_record(
+    session: State<'_, VaultSession>,
+    title: String,
+    username: String,
+    password: String,
+    website: String,
+    category: String,
+) -> Result<VaultRecordSummary, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::add_record(&unlocked.database_path, &unlocked.key, title, username, password, website, category)
+}
+
+#[tauri::command]
+pub fn get_records(session: State<'_, VaultSession>) -> Result<Vec<VaultRecordSummary>, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::get_records(&unlocked.database_path, &unlocked.key)
+}
+
+#[tauri::command]
+pub fn get_record(session: State<'_, VaultSession>, record_id: String) -> Result<VaultRecord, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::get_record(&unlocked.database_path, &unlocked.key, &record_id)
+}
+
+#[tauri::command]
+pub fn delete_record(session: State<'_, VaultSession>, record_id: String) -> Result<(), String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::delete_record(&unlocked.database_path, &record_id)
+}
