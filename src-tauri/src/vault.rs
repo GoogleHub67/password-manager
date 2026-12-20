@@ -30,6 +30,10 @@ pub struct VaultRecord {
     #[serde(default)]
     pub favorite: bool,
     #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+    #[serde(default)]
     pub extra_fields: serde_json::Value,
 }
 
@@ -55,6 +59,10 @@ pub struct VaultRecordSummary {
     pub category: String,
     #[serde(rename = "favorite", default)]
     pub is_favorite: bool,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub expires_at: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -205,6 +213,8 @@ pub fn add_record(
 ) -> Result<VaultRecordSummary, String> {
     if title.trim().is_empty() { return Err("An item title is required".into()); }
     let favorite = extra_fields.get("favorite").and_then(serde_json::Value::as_bool).unwrap_or(false);
+    let tags = extra_fields.get("tags").and_then(serde_json::Value::as_array).map(|items| items.iter().filter_map(serde_json::Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+    let expires_at = extra_fields.get("expiresAt").and_then(serde_json::Value::as_str).map(str::to_owned);
     let record = VaultRecord {
         id: uuid::Uuid::new_v4().to_string(),
         title,
@@ -213,6 +223,8 @@ pub fn add_record(
         website,
         category,
         favorite,
+        tags,
+        expires_at,
         extra_fields,
     };
     let envelope = VaultEnvelopeRef { version: 1, record: &record };
@@ -232,6 +244,8 @@ pub fn add_record(
         website: record.website,
         category: record.category,
         is_favorite: record.favorite,
+        tags: record.tags,
+        expires_at: record.expires_at,
     })
 }
 
@@ -289,6 +303,8 @@ pub fn update_record(
         return Err("An item title is required".into());
     }
     let favorite = extra_fields.get("favorite").and_then(serde_json::Value::as_bool).unwrap_or(false);
+    let tags = extra_fields.get("tags").and_then(serde_json::Value::as_array).map(|items| items.iter().filter_map(serde_json::Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+    let expires_at = extra_fields.get("expiresAt").and_then(serde_json::Value::as_str).map(str::to_owned);
     let record = VaultRecord {
         id: record_id,
         title,
@@ -297,6 +313,8 @@ pub fn update_record(
         website,
         category,
         favorite,
+        tags,
+        expires_at,
         extra_fields,
     };
     let envelope = VaultEnvelopeRef { version: 1, record: &record };
@@ -323,6 +341,8 @@ pub fn update_record(
         website: record.website,
         category: record.category,
         is_favorite: record.favorite,
+        tags: record.tags,
+        expires_at: record.expires_at,
     })
 }
 
