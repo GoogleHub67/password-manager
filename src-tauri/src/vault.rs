@@ -86,6 +86,17 @@ fn connect(path: &Path) -> Result<Connection, String> {
          PRAGMA temp_store=MEMORY;
          PRAGMA foreign_keys=ON;",
     ).map_err(|_| "Could not configure the vault database safely".to_string())?;
+    connection.execute_batch(
+        "CREATE TABLE IF NOT EXISTS encrypted_item_history (
+            history_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            record_id TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            nonce BLOB NOT NULL,
+            ciphertext BLOB NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS idx_item_history_record
+         ON encrypted_item_history(record_id, history_id DESC);"
+    ).map_err(|_| "Could not initialize encrypted item history".to_string())?;
     Ok(connection)
 }
 
@@ -289,63 +300,118 @@ pub fn get_record(path: &Path, key: &[u8; KEY_LEN], record_id: &str) -> Result<V
 }
 
 pub fn update_record(
-    path: &Path,
-    key: &[u8; KEY_LEN],
-    record_id: String,
-    title: String,
-    username: String,
-    password: String,
-    website: String,
-    category: String,
+    path: &Path, key: &[u8; KEY_LEN], record_id: String, title: String,
+    username: String, password: String, website: String, category: String,
     extra_fields: serde_json::Value,
 ) -> Result<VaultRecordSummary, String> {
-    if title.trim().is_empty() {
-        return Err("An item title is required".into());
-    }
+    if title.trim().is_empty() { return Err("An item title is required".into()); }
     let favorite = extra_fields.get("favorite").and_then(serde_json::Value::as_bool).unwrap_or(false);
     let tags = extra_fields.get("tags").and_then(serde_json::Value::as_array).map(|items| items.iter().filter_map(serde_json::Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
     let expires_at = extra_fields.get("expiresAt").and_then(serde_json::Value::as_str).map(str::to_owned);
     let record = VaultRecord {
-        id: record_id,
-        title,
-        username,
-        password: Zeroizing::new(password),
-        website,
-        category,
-        favorite,
-        tags,
-        expires_at,
-        extra_fields,
+        id: record_id, title, username, password: Zeroizing::new(password), website,
+        category, favorite, tags, expires_at, extra_fields,
     };
     let envelope = VaultEnvelopeRef { version: 1, record: &record };
-    let plaintext = Zeroizing::new(
-        serde_json::to_vec(&envelope)
-            .map_err(|_| "Could not encode the vault record".to_string())?
-    );
+    let plaintext = Zeroizing::new(serde_json::to_vec(&envelope)
+        .map_err(|_| "Could not encode the vault record".to_string())?);
     let mut nonce = [0u8; NONCE_LEN];
-    OsRng.try_fill_bytes(&mut nonce)
-        .map_err(|_| "Secure random generation failed".to_string())?;
+    OsRng.try_fill_bytes(&mut nonce).map_err(|_| "Secure random generation failed".to_string())?;
     let ciphertext = encrypt(key, &nonce, &plaintext, &record_aad(&record.id))?;
-    let connection = connect(path)?;
-    let changed = connection.execute(
+    let mut connection = connect(path)?;
+    let transaction = connection.transaction().map_err(|_| "Could not begin the item update".to_string())?;
+    let previous: Option<(Vec<u8>, Vec<u8>)> = transaction.query_row(
+        "SELECT nonce, ciphertext FROM encrypted_records WHERE record_id=?1",
+        [&record.id], |row| Ok((row.get(0)?, row.get(1)?)),
+    ).optional().map_err(|_| "Could not read the previous encrypted item version".to_string())?;
+    let (old_nonce, old_ciphertext) = previous.ok_or_else(|| "Vault item was not found".to_string())?;
+    let created_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| "System clock is invalid".to_string())?.as_secs() as i64;
+    transaction.execute(
+        "INSERT INTO encrypted_item_history (record_id, created_at, nonce, ciphertext) VALUES (?1, ?2, ?3, ?4)",
+        params![record.id, created_at, old_nonce, old_ciphertext],
+    ).map_err(|_| "Could not preserve the previous encrypted item version".to_string())?;
+    transaction.execute(
         "UPDATE encrypted_records SET nonce=?1, ciphertext=?2 WHERE record_id=?3",
         params![nonce.as_slice(), ciphertext, record.id],
     ).map_err(|_| "Could not update the encrypted vault record".to_string())?;
-    if changed != 1 {
-        return Err("Vault item was not found".into());
-    }
+    transaction.commit().map_err(|_| "Could not safely commit the item update".to_string())?;
     Ok(VaultRecordSummary {
-        id: record.id,
-        title: record.title,
-        username: record.username,
-        website: record.website,
-        category: record.category,
-        is_favorite: record.favorite,
-        tags: record.tags,
+        id: record.id, title: record.title, username: record.username, website: record.website,
+        category: record.category, is_favorite: record.favorite, tags: record.tags,
         expires_at: record.expires_at,
     })
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultRecordHistorySummary {
+    pub id: i64,
+    pub created_at: i64,
+    pub title: String,
+    pub username: String,
+    pub website: String,
+    pub category: String,
+}
+
+pub fn get_record_history(path: &Path, key: &[u8; KEY_LEN], record_id: &str)
+    -> Result<Vec<VaultRecordHistorySummary>, String> {
+    let connection = connect(path)?;
+    let mut statement = connection.prepare(
+        "SELECT history_id, created_at, nonce, ciphertext FROM encrypted_item_history WHERE record_id=?1 ORDER BY history_id DESC"
+    ).map_err(|_| "Could not read item history".to_string())?;
+    let rows = statement.query_map([record_id], |row| Ok((
+        row.get::<_, i64>(0)?, row.get::<_, i64>(1)?,
+        row.get::<_, Vec<u8>>(2)?, row.get::<_, Vec<u8>>(3)?
+    ))).map_err(|_| "Could not read item history".to_string())?;
+    let mut history = Vec::new();
+    for row in rows {
+        let (id, created_at, nonce, ciphertext) = row.map_err(|_| "An item history version could not be read".to_string())?;
+        let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &record_aad(record_id))?);
+        let envelope: VaultSummaryEnvelope = serde_json::from_slice(&plaintext)
+            .map_err(|_| "An encrypted item history version has an invalid format".to_string())?;
+        if envelope.version != 1 || envelope.record.id != record_id {
+            return Err("An item history version failed integrity checks".into());
+        }
+        history.push(VaultRecordHistorySummary {
+            id, created_at, title: envelope.record.title, username: envelope.record.username,
+            website: envelope.record.website, category: envelope.record.category,
+        });
+    }
+    Ok(history)
+}
+
+pub fn restore_record_history(path: &Path, key: &[u8; KEY_LEN], record_id: &str, history_id: i64)
+    -> Result<(), String> {
+    let mut connection = connect(path)?;
+    let transaction = connection.transaction().map_err(|_| "Could not begin the history restore".to_string())?;
+    let current: (Vec<u8>, Vec<u8>) = transaction.query_row(
+        "SELECT nonce, ciphertext FROM encrypted_records WHERE record_id=?1",
+        [record_id], |row| Ok((row.get(0)?, row.get(1)?)),
+    ).map_err(|_| "Vault item was not found".to_string())?;
+    let previous: (Vec<u8>, Vec<u8>) = transaction.query_row(
+        "SELECT nonce, ciphertext FROM encrypted_item_history WHERE history_id=?1 AND record_id=?2",
+        params![history_id, record_id], |row| Ok((row.get(0)?, row.get(1)?)),
+    ).map_err(|_| "That history version was not found for this item".to_string())?;
+    let plaintext = Zeroizing::new(decrypt(key, &previous.0, &previous.1, &record_aad(record_id))?);
+    let envelope: VaultEnvelope = serde_json::from_slice(&plaintext)
+        .map_err(|_| "The selected history version has an invalid format".to_string())?;
+    if envelope.version != 1 || envelope.record.id != record_id {
+        return Err("The selected history version failed integrity checks".into());
+    }
+    let created_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| "System clock is invalid".to_string())?.as_secs() as i64;
+    transaction.execute(
+        "INSERT INTO encrypted_item_history (record_id, created_at, nonce, ciphertext) VALUES (?1, ?2, ?3, ?4)",
+        params![record_id, created_at, current.0, current.1],
+    ).map_err(|_| "Could not preserve the current item before restoring".to_string())?;
+    transaction.execute(
+        "UPDATE encrypted_records SET nonce=?1, ciphertext=?2 WHERE record_id=?3",
+        params![previous.0, previous.1, record_id],
+    ).map_err(|_| "Could not restore the selected item version".to_string())?;
+    transaction.commit().map_err(|_| "Could not safely commit the history restore".to_string())?;
+    Ok(())
+}
 pub fn change_master_password(
     path: &Path,
     key: &[u8; KEY_LEN],
@@ -459,6 +525,36 @@ mod tests {
         assert_eq!(loaded.extra_fields["notes"], "updated note");
     }
  
+    #[test]
+    fn item_history_preserves_encrypted_versions_and_restore_is_reversible() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "a sufficiently long history test passphrase").unwrap();
+        let saved = add_record(
+            &path, &key, "Original".into(), "old-user".into(), "old-secret".into(),
+            "old.example".into(), "Login".into(), serde_json::json!({"notes":"first"}),
+        ).unwrap();
+        update_record(
+            &path, &key, saved.id.clone(), "Updated".into(), "new-user".into(),
+            "new-secret".into(), "new.example".into(), "Login".into(),
+            serde_json::json!({"notes":"second"}),
+        ).unwrap();
+        let history = get_record_history(&path, &key, &saved.id).unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].title, "Original");
+        assert_eq!(history[0].username, "old-user");
+        restore_record_history(&path, &key, &saved.id, history[0].id).unwrap();
+        let restored = get_record(&path, &key, &saved.id).unwrap();
+        assert_eq!(restored.title, "Original");
+        assert_eq!(restored.password.as_str(), "old-secret");
+        let history_after_restore = get_record_history(&path, &key, &saved.id).unwrap();
+        assert_eq!(history_after_restore.len(), 2);
+        assert_eq!(history_after_restore[0].title, "Updated");
+        let db = std::fs::read(&path).unwrap();
+        assert!(!db.windows(b"old-secret".len()).any(|w| w == b"old-secret"));
+        assert!(!db.windows(b"new-secret".len()).any(|w| w == b"new-secret"));
+    }
+
     #[test]
     fn master_password_change_rewraps_the_same_vault_key() {
         let directory = tempfile::tempdir().unwrap();
