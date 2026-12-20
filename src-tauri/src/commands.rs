@@ -318,6 +318,44 @@ pub async fn check_password_breaches(session: State<'_, VaultSession>) -> Result
     Ok(vault::PasswordBreachReport { checked, exposed })
 }
 
+
+#[tauri::command]
+pub fn save_clipboard_entry(session: State<'_, VaultSession>, value: String) -> Result<vault::ClipboardEntrySummary, String> {
+    let value = Zeroizing::new(value);
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::add_clipboard_entry(&unlocked.database_path, &unlocked.key, &value)
+}
+
+#[tauri::command]
+pub fn get_clipboard_history(session: State<'_, VaultSession>) -> Result<Vec<vault::ClipboardEntrySummary>, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::get_clipboard_history(&unlocked.database_path)
+}
+
+#[tauri::command]
+pub fn restore_clipboard_entry(session: State<'_, VaultSession>, entry_id: i64) -> Result<String, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    let value = vault::get_clipboard_entry(&unlocked.database_path, &unlocked.key, entry_id)?;
+    Ok(value.to_string())
+}
+
+#[tauri::command]
+pub fn delete_clipboard_entry(session: State<'_, VaultSession>, entry_id: i64) -> Result<(), String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::delete_clipboard_entry(&unlocked.database_path, entry_id)
+}
+
+#[tauri::command]
+pub fn clear_clipboard_history(session: State<'_, VaultSession>) -> Result<(), String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::clear_clipboard_history(&unlocked.database_path)
+}
+
 #[tauri::command]
 pub fn get_password_health(session: State<'_, VaultSession>) -> Result<vault::PasswordHealthReport, String> {
     let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;

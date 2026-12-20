@@ -112,7 +112,15 @@ fn connect(path: &Path) -> Result<Connection, String> {
             ciphertext BLOB NOT NULL
          );
          CREATE INDEX IF NOT EXISTS idx_item_history_record
-         ON encrypted_item_history(record_id, history_id DESC);"
+         ON encrypted_item_history(record_id, history_id DESC);;
+         CREATE TABLE IF NOT EXISTS encrypted_clipboard_history (
+            clipboard_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at INTEGER NOT NULL,
+            nonce BLOB NOT NULL,
+            ciphertext BLOB NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS idx_clipboard_history_created
+         ON encrypted_clipboard_history(created_at DESC, clipboard_id DESC);"
     ).map_err(|_| "Could not initialize encrypted item history".to_string())?;
     Ok(connection)
 }
@@ -551,9 +559,139 @@ pub fn delete_record(path: &Path, record_id: &str) -> Result<(), String> {
     Ok(())
 }
 
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardEntrySummary { pub id: i64, pub created_at: i64 }
+
+const CLIPBOARD_HISTORY_LIMIT: i64 = 50;
+const CLIPBOARD_RETENTION_SECONDS: i64 = 7 * 24 * 60 * 60;
+const CLIPBOARD_MAX_BYTES: usize = 1024 * 1024;
+
+fn clipboard_aad(id: i64) -> Vec<u8> {
+    format!("MasterKey encrypted clipboard v1:{id}").into_bytes()
+}
+
+pub fn add_clipboard_entry(path: &Path, key: &[u8; KEY_LEN], value: &str) -> Result<ClipboardEntrySummary, String> {
+    if value.is_empty() { return Err("There is nothing to save to clipboard history".into()); }
+    if value.len() > CLIPBOARD_MAX_BYTES { return Err("Clipboard entries must be 1 MiB or smaller".into()); }
+    let plaintext = Zeroizing::new(value.as_bytes().to_vec());
+    let mut nonce = [0u8; NONCE_LEN];
+    OsRng.try_fill_bytes(&mut nonce).map_err(|_| "Secure random generation failed".to_string())?;
+    let created_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| "System clock is invalid".to_string())?.as_secs() as i64;
+    let mut connection = connect(path)?;
+    let transaction = connection.transaction().map_err(|_| "Could not begin clipboard history update".to_string())?;
+    transaction.execute(
+        "INSERT INTO encrypted_clipboard_history (created_at, nonce, ciphertext) VALUES (?1, ?2, X'')",
+        params![created_at, nonce.as_slice()],
+    ).map_err(|_| "Could not create clipboard history entry".to_string())?;
+    let id = transaction.last_insert_rowid();
+    let ciphertext = encrypt(key, &nonce, &plaintext, &clipboard_aad(id))?;
+    transaction.execute("UPDATE encrypted_clipboard_history SET ciphertext=?1 WHERE clipboard_id=?2",
+        params![ciphertext, id]).map_err(|_| "Could not encrypt clipboard history entry".to_string())?;
+    transaction.execute(
+        "DELETE FROM encrypted_clipboard_history
+         WHERE clipboard_id IN (
+            SELECT clipboard_id FROM encrypted_clipboard_history
+            ORDER BY created_at DESC, clipboard_id DESC
+            LIMIT -1 OFFSET ?1
+         ) OR created_at < ?2",
+        params![CLIPBOARD_HISTORY_LIMIT, created_at.saturating_sub(CLIPBOARD_RETENTION_SECONDS)],
+    ).map_err(|_| "Could not prune clipboard history".to_string())?;
+    transaction.commit().map_err(|_| "Could not safely save clipboard history".to_string())?;
+    Ok(ClipboardEntrySummary { id, created_at })
+}
+
+pub fn get_clipboard_history(path: &Path) -> Result<Vec<ClipboardEntrySummary>, String> {
+    let connection = connect(path)?;
+    let mut statement = connection.prepare(
+        "SELECT clipboard_id, created_at FROM encrypted_clipboard_history
+         ORDER BY created_at DESC, clipboard_id DESC LIMIT ?1"
+    ).map_err(|_| "Could not read clipboard history".to_string())?;
+    let rows = statement.query_map([CLIPBOARD_HISTORY_LIMIT], |row| {
+        Ok(ClipboardEntrySummary { id: row.get(0)?, created_at: row.get(1)? })
+    }).map_err(|_| "Could not read clipboard history".to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|_| "A clipboard history entry could not be read".to_string())
+}
+
+pub fn get_clipboard_entry(path: &Path, key: &[u8; KEY_LEN], id: i64) -> Result<Zeroizing<String>, String> {
+    if id <= 0 { return Err("Clipboard history entry was not found".into()); }
+    let connection = connect(path)?;
+    let (nonce, ciphertext): (Vec<u8>, Vec<u8>) = connection.query_row(
+        "SELECT nonce, ciphertext FROM encrypted_clipboard_history WHERE clipboard_id=?1",
+        [id], |row| Ok((row.get(0)?, row.get(1)?)),
+    ).map_err(|_| "Clipboard history entry was not found".to_string())?;
+    let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &clipboard_aad(id))?);
+    let value = String::from_utf8(plaintext.to_vec()).map_err(|_| "Clipboard history entry is not valid text".to_string())?;
+    Ok(Zeroizing::new(value))
+}
+
+pub fn delete_clipboard_entry(path: &Path, id: i64) -> Result<(), String> {
+    let connection = connect(path)?;
+    let changed = connection.execute("DELETE FROM encrypted_clipboard_history WHERE clipboard_id=?1", [id])
+        .map_err(|_| "Could not delete clipboard history entry".to_string())?;
+    if changed == 0 { return Err("Clipboard history entry was not found".into()); }
+    Ok(())
+}
+
+pub fn clear_clipboard_history(path: &Path) -> Result<(), String> {
+    let connection = connect(path)?;
+    connection.execute("DELETE FROM encrypted_clipboard_history", [])
+        .map_err(|_| "Could not clear clipboard history".to_string())?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn clipboard_history_is_encrypted_and_metadata_only() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "clipboard history test passphrase").unwrap();
+        let secret = "unique-clipboard-secret-9f2a";
+        let saved = add_clipboard_entry(&path, &key, secret).unwrap();
+        let listing = get_clipboard_history(&path).unwrap();
+        assert_eq!(listing.len(), 1);
+        assert_eq!(listing[0].id, saved.id);
+        assert!(!serde_json::to_string(&listing).unwrap().contains(secret));
+        assert_eq!(get_clipboard_entry(&path, &key, saved.id).unwrap().as_str(), secret);
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(!bytes.windows(secret.len()).any(|window| window == secret.as_bytes()));
+    }
+
+    #[test]
+    fn clipboard_history_uses_unique_nonces_and_supports_delete_and_clear() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "another clipboard test passphrase").unwrap();
+        let first = add_clipboard_entry(&path, &key, "first value").unwrap();
+        let second = add_clipboard_entry(&path, &key, "second value").unwrap();
+        let connection = connect(&path).unwrap();
+        let nonces: Vec<Vec<u8>> = {
+            let mut statement = connection.prepare("SELECT nonce FROM encrypted_clipboard_history ORDER BY clipboard_id").unwrap();
+            let rows = statement.query_map([], |row| row.get(0)).unwrap();
+            rows.collect::<Result<Vec<_>, _>>().unwrap()
+        };
+        assert_eq!(nonces.len(), 2);
+        assert_ne!(nonces[0], nonces[1]);
+        delete_clipboard_entry(&path, first.id).unwrap();
+        assert!(get_clipboard_entry(&path, &key, first.id).is_err());
+        clear_clipboard_history(&path).unwrap();
+        assert!(get_clipboard_history(&path).unwrap().is_empty());
+        assert_ne!(first.id, second.id);
+    }
+
+    #[test]
+    fn clipboard_history_rejects_oversized_entries() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "clipboard size test passphrase").unwrap();
+        assert!(add_clipboard_entry(&path, &key, &"x".repeat(CLIPBOARD_MAX_BYTES + 1)).is_err());
+    }
 
     #[test]
     fn vault_round_trip_and_wrong_password_rejection() {
