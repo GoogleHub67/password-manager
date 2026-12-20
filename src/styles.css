@@ -108,3 +108,5 @@ h1, h2, h3, .brand strong { font-family: Inter, "Segoe UI Variable", "Segoe UI",
 
 /* Item metadata: tags and expiry */
 .metadata-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}.metadata-fields .form-field{margin:0}.metadata-fields small{color:var(--muted);font-size:10px;line-height:1.4}@media(max-width:480px){.metadata-fields{grid-template-columns:1fr}}
+
+.item-tags{color:var(--teal)!important;font-size:10px!important}.item-expiry{color:var(--muted)!important;font-size:10px!important}
