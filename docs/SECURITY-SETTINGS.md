@@ -28,6 +28,12 @@ Locking and logging out are not synonyms. Locking may preserve an explicitly con
 
 KDF parameters must be benchmarked on supported devices and versioned. Parameter changes must preserve the ability to unlock older vault formats.
 
+## Authentication retry throttling
+
+Master-password unlock and sensitive-action reauthentication share a bounded, in-process retry delay. After the first failed attempt, subsequent failures introduce increasing waits up to a 30-second cap. A successful authentication resets the counter. The delay is non-destructive: it never deletes the vault or permanently locks the user out.
+
+This is a defense against repeated mistakes and casual rapid guessing within one running application process. It is **not** an offline-attack defense, and the in-memory counter resets when the application exits. The vault's password-based key derivation and device security remain essential. A future persistent policy must be designed so that it cannot corrupt or destroy user data.
+
 ## PIN convenience unlock
 
 PIN is a local convenience factor, not a replacement for the master password.
