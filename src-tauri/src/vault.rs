@@ -267,6 +267,55 @@ pub fn get_record(path: &Path, key: &[u8; KEY_LEN], record_id: &str) -> Result<V
     Ok(envelope.record)
 }
 
+pub fn update_record(
+    path: &Path,
+    key: &[u8; KEY_LEN],
+    record_id: String,
+    title: String,
+    username: String,
+    password: String,
+    website: String,
+    category: String,
+    extra_fields: serde_json::Value,
+) -> Result<VaultRecordSummary, String> {
+    if title.trim().is_empty() {
+        return Err("An item title is required".into());
+    }
+    let record = VaultRecord {
+        id: record_id,
+        title,
+        username,
+        password: Zeroizing::new(password),
+        website,
+        category,
+        extra_fields,
+    };
+    let envelope = VaultEnvelopeRef { version: 1, record: &record };
+    let plaintext = Zeroizing::new(
+        serde_json::to_vec(&envelope)
+            .map_err(|_| "Could not encode the vault record".to_string())?
+    );
+    let mut nonce = [0u8; NONCE_LEN];
+    OsRng.try_fill_bytes(&mut nonce)
+        .map_err(|_| "Secure random generation failed".to_string())?;
+    let ciphertext = encrypt(key, &nonce, &plaintext, &record_aad(&record.id))?;
+    let connection = connect(path)?;
+    let changed = connection.execute(
+        "UPDATE encrypted_records SET nonce=?1, ciphertext=?2 WHERE record_id=?3",
+        params![nonce.as_slice(), ciphertext, record.id],
+    ).map_err(|_| "Could not update the encrypted vault record".to_string())?;
+    if changed != 1 {
+        return Err("Vault item was not found".into());
+    }
+    Ok(VaultRecordSummary {
+        id: record.id,
+        title: record.title,
+        username: record.username,
+        website: record.website,
+        category: record.category,
+    })
+}
+
 pub fn delete_record(path: &Path, record_id: &str) -> Result<(), String> {
     let connection = connect(path)?;
     connection.execute("DELETE FROM encrypted_records WHERE record_id=?1", [record_id])
