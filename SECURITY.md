@@ -2,16 +2,18 @@
 
 ## Current status
 
-MasterKey is an early development scaffold. It is **not a functioning password manager and is not safe for storing real secrets**.
+MasterKey has an initial local vault engine with Argon2id key derivation, XChaCha20-Poly1305 authenticated encryption, encrypted record persistence, and a connected desktop UI. It is still an early development build and is **not safe for storing real-world secrets**.
 
-The repository currently does not provide:
-- A reviewed key hierarchy or vault encryption implementation.
-- Master-password verification or secure key derivation.
-- Recovery-key or emergency-access implementation.
-- Encrypted synchronization or sharing.
+Not yet implemented:
+- SQLCipher/full-database encryption and comprehensive metadata/journal/backup protection.
+- Independent cryptographic and application security audit.
+- Backup, recovery-key, emergency-access, and key-rotation workflows.
+- Secure-note-specific reauthentication.
+- Clipboard monitoring and encrypted clipboard history.
 - Browser autofill or credential injection.
-- Clipboard monitoring or clipboard storage.
-- An independent security audit.
+- Encrypted synchronization and sharing.
+
+See [docs/SECURITY-ENGINE.md](docs/SECURITY-ENGINE.md) for the current format and limitations.
 
 ## Reporting a vulnerability
 
@@ -34,4 +36,4 @@ For now, use a private security contact configured by the repository owner befor
 
 ## Design review gate
 
-No production vault encryption or credential autofill should be considered complete until the threat model, cryptographic design, implementation, tests, and independent review have been documented.
+The current engine milestone is not approved for production use. Production readiness requires a documented threat model, cryptographic design review, comprehensive tests, platform-specific storage review, and independent security assessment.
