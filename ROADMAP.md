@@ -33,13 +33,13 @@
 - ✅ Favorites
 - ✅ Multi-select browsing and selection counter
 - ✅ Select visible items and select visible items by username or website presence
-- ✅ Bulk favorite/unfavorite and move selected items to Trash
+- ✅ Bulk favorite/unfavorite, move selected items to Trash, move selected items between folders, and add tags to selected items
 - ✅ Copy selected item names, usernames, and website URLs as newline-separated lists
 - ❌ Multiple independent vaults
 - ❌ Custom item types and fields
 - ❌ Encrypted file attachments
-- ❌ Item duplication
-- ❌ Nested folder management and advanced collection permissions
+- ✅ Item duplication
+- ⚠️ Bulk folder assignment is available; advanced collection permissions and richer folder management remain planned
 
 ## 2. Password and Credential Generators
 
