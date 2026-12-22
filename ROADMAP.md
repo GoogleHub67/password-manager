@@ -22,6 +22,11 @@
 - ✅ Search keyboard shortcut (Ctrl+K / Cmd+K)
 - ✅ Escape clears and closes the focused search
 - ✅ Alphabetical sorting (A–Z and Z–A)
+- ✅ Username sorting (A–Z and Z–A)
+- ✅ Website sorting (A–Z and Z–A)
+- ✅ Filter items with or without a username
+- ✅ Filter items with or without a website
+- ✅ Grid and list browsing layouts
 - ✅ Compact and comfortable list density
 - ✅ Empty-search recovery action
 - ❌ Editing and duplicating existing items

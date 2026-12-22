@@ -21,3 +21,6 @@
 
 /* Vault browsing filters and grouped lists */
 .filter-toggle{padding:8px 9px;font-size:10px;white-space:nowrap}.filter-toggle.active-filter{background:var(--accent-soft);border-color:#268a6b55;color:var(--accent)}.category-group+.category-group{border-top:1px solid var(--line)}.category-group-heading{display:flex;align-items:center;justify-content:space-between;padding:9px 13px;background:var(--panel-soft);color:var(--muted);font-size:9px;font-weight:700;letter-spacing:.7px;text-transform:uppercase}.category-group-heading small{font-size:9px;font-weight:600}@media(max-width:1050px){.list-toolbar{flex-wrap:wrap}.list-toolbar .search-box{flex-basis:100%}}
+
+/* Additional vault browsing layouts */
+.item-list.grid-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));align-items:stretch;gap:0;padding:8px}.item-list.grid-list .item-row{min-width:0;min-height:64px;border:1px solid var(--line);border-radius:8px;margin:4px;padding:9px}.item-list.grid-list .item-row:last-child{border-bottom:1px solid var(--line)}.item-list.grid-list .item-row.selected{box-shadow:inset 3px 0 var(--teal)}@media(max-width:480px){.item-list.grid-list{grid-template-columns:1fr}}
