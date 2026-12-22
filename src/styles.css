@@ -148,3 +148,7 @@ h1, h2, h3, .brand strong { font-family: Inter, "Segoe UI Variable", "Segoe UI",
 .clipboard-empty h3{margin:0 0 7px;font-size:14px}
 .clipboard-empty p{margin:0;font-size:12px}
 @media(max-width:480px){.clipboard-entry{align-items:flex-start;flex-direction:column}.clipboard-actions{width:100%}.clipboard-actions .button{flex:1}}
+
+
+/* Explicit copy controls for protected secret fields */
+.secret-actions{display:flex;align-items:center;gap:12px;flex:none}.secret-actions .text-action{padding:3px 0}.secret-value{min-width:0}.secret-value>strong{min-width:0;overflow-wrap:anywhere}
