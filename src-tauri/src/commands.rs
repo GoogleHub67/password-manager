@@ -369,6 +369,10 @@ pub fn delete_record(session: State<'_, VaultSession>, record_id: String) -> Res
     let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
     vault::delete_record(&unlocked.database_path, &record_id)
 }
+#[tauri::command] pub fn get_trash_records(session:State<'_,VaultSession>)->Result<Vec<vault::TrashedRecordSummary>,String>{let g=session.unlocked.lock().map_err(|_|"Vault session is unavailable".to_string())?;let u=g.as_ref().ok_or_else(||"Unlock the vault first".to_string())?;vault::get_trash_records(&u.database_path,&u.key)}
+#[tauri::command] pub fn restore_deleted_record(session:State<'_,VaultSession>,record_id:String)->Result<(),String>{let g=session.unlocked.lock().map_err(|_|"Vault session is unavailable".to_string())?;let u=g.as_ref().ok_or_else(||"Unlock the vault first".to_string())?;vault::restore_deleted_record(&u.database_path,&record_id)}
+#[tauri::command] pub fn permanently_delete_record(session:State<'_,VaultSession>,record_id:String)->Result<(),String>{let g=session.unlocked.lock().map_err(|_|"Vault session is unavailable".to_string())?;let u=g.as_ref().ok_or_else(||"Unlock the vault first".to_string())?;vault::permanently_delete_record(&u.database_path,&record_id)}
+
 
 
 #[cfg(test)]

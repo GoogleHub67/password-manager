@@ -113,6 +113,7 @@ fn connect(path: &Path) -> Result<Connection, String> {
          );
          CREATE INDEX IF NOT EXISTS idx_item_history_record
          ON encrypted_item_history(record_id, history_id DESC);;
+         CREATE TABLE IF NOT EXISTS deleted_records (record_id TEXT PRIMARY KEY NOT NULL, deleted_at INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS encrypted_clipboard_history (
             clipboard_id INTEGER PRIMARY KEY AUTOINCREMENT,
             created_at INTEGER NOT NULL,
@@ -291,7 +292,7 @@ pub fn add_record(
 pub fn get_records(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<VaultRecordSummary>, String> {
     let connection = connect(path)?;
     let mut statement = connection.prepare(
-        "SELECT record_id, nonce, ciphertext FROM encrypted_records ORDER BY rowid DESC"
+        "SELECT r.record_id,r.nonce,r.ciphertext FROM encrypted_records r LEFT JOIN deleted_records d ON d.record_id=r.record_id WHERE d.record_id IS NULL ORDER BY r.rowid DESC"
     ).map_err(|_| "Could not read vault records".to_string())?;
     let rows = statement.query_map([], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?, row.get::<_, Vec<u8>>(2)?))
@@ -387,7 +388,7 @@ pub fn password_health(path: &Path, key: &[u8; KEY_LEN]) -> Result<PasswordHealt
 pub fn get_record(path: &Path, key: &[u8; KEY_LEN], record_id: &str) -> Result<VaultRecord, String> {
     let connection = connect(path)?;
     let (nonce, ciphertext): (Vec<u8>, Vec<u8>) = connection.query_row(
-        "SELECT nonce, ciphertext FROM encrypted_records WHERE record_id=?1",
+        "SELECT r.nonce,r.ciphertext FROM encrypted_records r LEFT JOIN deleted_records d ON d.record_id=r.record_id WHERE r.record_id=?1 AND d.record_id IS NULL",
         [record_id],
         |row| Ok((row.get(0)?, row.get(1)?)),
     ).map_err(|_| "Vault item was not found".to_string())?;
@@ -547,17 +548,13 @@ pub fn change_master_password(
     Ok(())
 }
 
-pub fn delete_record(path: &Path, record_id: &str) -> Result<(), String> {
-    let mut connection = connect(path)?;
-    let transaction = connection.transaction()
-        .map_err(|_| "Could not begin item deletion".to_string())?;
-    transaction.execute("DELETE FROM encrypted_item_history WHERE record_id=?1", [record_id])
-        .map_err(|_| "Could not delete the item's encrypted history".to_string())?;
-    transaction.execute("DELETE FROM encrypted_records WHERE record_id=?1", [record_id])
-        .map_err(|_| "Could not delete the vault record".to_string())?;
-    transaction.commit().map_err(|_| "Could not safely commit item deletion".to_string())?;
-    Ok(())
-}
+pub fn delete_record(path:&Path,id:&str)->Result<(),String>{let c=connect(path)?;let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_|"System clock is invalid".to_string())?.as_secs() as i64;let n=c.execute("INSERT INTO deleted_records(record_id,deleted_at) SELECT record_id,?2 FROM encrypted_records WHERE record_id=?1 AND NOT EXISTS(SELECT 1 FROM deleted_records WHERE record_id=?1)",params![id,now]).map_err(|_|"Could not move item to Trash".to_string())?;if n!=1{return Err("Vault item was not found or is already in Trash".into());}Ok(())}
+#[derive(Debug,Clone,Serialize)]
+#[serde(rename_all="camelCase")]
+pub struct TrashedRecordSummary{pub record:VaultRecordSummary,pub deleted_at:i64}
+pub fn get_trash_records(path:&Path,key:&[u8;KEY_LEN])->Result<Vec<TrashedRecordSummary>,String>{let c=connect(path)?;let mut s=c.prepare("SELECT r.record_id,r.nonce,r.ciphertext,d.deleted_at FROM encrypted_records r JOIN deleted_records d ON d.record_id=r.record_id ORDER BY d.deleted_at DESC").map_err(|_|"Could not read Trash".to_string())?;let rows=s.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,Vec<u8>>(1)?,r.get::<_,Vec<u8>>(2)?,r.get::<_,i64>(3)?))).map_err(|_|"Could not read Trash".to_string())?;let mut out=Vec::new();for row in rows{let(id,n,cipher,at)=row.map_err(|_|"A trashed item could not be read".to_string())?;let plain=Zeroizing::new(decrypt(key,&n,&cipher,&record_aad(&id))?);let env:VaultSummaryEnvelope=serde_json::from_slice(&plain).map_err(|_|"A trashed item has an invalid format".to_string())?;if env.version!=1||env.record.id!=id{return Err("A trashed item failed integrity checks".into());}out.push(TrashedRecordSummary{record:env.record,deleted_at:at});}Ok(out)}
+pub fn restore_deleted_record(path:&Path,id:&str)->Result<(),String>{let c=connect(path)?;let n=c.execute("DELETE FROM deleted_records WHERE record_id=?1",[id]).map_err(|_|"Could not restore item".to_string())?;if n!=1{return Err("Trashed item was not found".into());}Ok(())}
+pub fn permanently_delete_record(path:&Path,id:&str)->Result<(),String>{let mut c=connect(path)?;let tx=c.transaction().map_err(|_|"Could not begin permanent deletion".to_string())?;tx.execute("DELETE FROM encrypted_item_history WHERE record_id=?1",[id]).map_err(|_|"Could not delete item history".to_string())?;tx.execute("DELETE FROM deleted_records WHERE record_id=?1",[id]).map_err(|_|"Could not remove Trash metadata".to_string())?;let n=tx.execute("DELETE FROM encrypted_records WHERE record_id=?1",[id]).map_err(|_|"Could not permanently delete item".to_string())?;if n!=1{return Err("Trashed item was not found".into());}tx.commit().map_err(|_|"Could not commit permanent deletion".to_string())?;Ok(())}
 
 
 #[derive(Debug, Clone, Serialize)]
