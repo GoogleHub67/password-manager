@@ -6,6 +6,7 @@ use chacha20poly1305::{
 use rand::{rngs::OsRng, RngCore};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use sha1::{Digest, Sha1};
 use std::path::Path;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -27,6 +28,14 @@ pub struct VaultRecord {
     pub password: Zeroizing<String>,
     pub website: String,
     pub category: String,
+    #[serde(default)]
+    pub favorite: bool,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+    #[serde(default)]
+    pub folder: String,
     #[serde(default)]
     pub extra_fields: serde_json::Value,
 }
@@ -51,6 +60,14 @@ pub struct VaultRecordSummary {
     pub username: String,
     pub website: String,
     pub category: String,
+    #[serde(rename = "favorite", default)]
+    pub is_favorite: bool,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+    #[serde(default)]
+    pub folder: String,
 }
 
 #[derive(Deserialize)]
@@ -59,47 +76,71 @@ struct VaultSummaryEnvelope {
     record: VaultRecordSummary,
 }
 
-fn connect(path: &Path) -> Result<Connection, String> {
-    let connection =
-        Connection::open(path).map_err(|_| "Could not open the vault database".to_string())?;
+fn normalize_folder_path(value: &str) -> Result<String, String> {
+    let value = value.trim();
+    if value.is_empty() { return Ok(String::new()); }
+    if value.len() > 256 { return Err("Folder paths must be 256 characters or fewer".into()); }
+    let parts: Vec<String> = value.split('/').map(str::trim).map(str::to_owned).collect();
+    if parts.len() > 8 { return Err("Folders can be nested up to 8 levels".into()); }
+    if parts.iter().any(|part| part.is_empty() || part == "." || part == ".." || part.chars().any(char::is_control) || part.len() > 64) {
+        return Err("Folder names must be 1–64 characters, cannot be . or .., and cannot contain control characters".into());
+    }
+    Ok(parts.join("/"))
+}
 
+fn connect(path: &Path) -> Result<Connection, String> {
+    let connection = Connection::open(path).map_err(|_| "Could not open the vault database".to_string())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
             .map_err(|_| "Could not restrict vault database permissions".to_string())?;
     }
-
-    connection
-        .execute_batch(
-            "PRAGMA journal_mode=DELETE;
-             PRAGMA synchronous=FULL;
-             PRAGMA secure_delete=ON;
-             PRAGMA temp_store=MEMORY;
-             PRAGMA foreign_keys=ON;",
-        )
-        .map_err(|_| "Could not configure the vault database safely".to_string())?;
-
+    connection.execute_batch(
+        "PRAGMA journal_mode=DELETE;
+         PRAGMA synchronous=FULL;
+         PRAGMA secure_delete=ON;
+         PRAGMA temp_store=MEMORY;
+         PRAGMA foreign_keys=ON;",
+    ).map_err(|_| "Could not configure the vault database safely".to_string())?;
+    connection.execute_batch(
+        "CREATE TABLE IF NOT EXISTS encrypted_item_history (
+            history_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            record_id TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            nonce BLOB NOT NULL,
+            ciphertext BLOB NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS idx_item_history_record
+         ON encrypted_item_history(record_id, history_id DESC);;
+         CREATE TABLE IF NOT EXISTS deleted_records (record_id TEXT PRIMARY KEY NOT NULL, deleted_at INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS encrypted_clipboard_history (
+            clipboard_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at INTEGER NOT NULL,
+            nonce BLOB NOT NULL,
+            ciphertext BLOB NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS idx_clipboard_history_created
+         ON encrypted_clipboard_history(created_at DESC, clipboard_id DESC);"
+    ).map_err(|_| "Could not initialize encrypted item history".to_string())?;
     Ok(connection)
 }
 
 fn create_schema(connection: &Connection) -> Result<(), String> {
-    connection
-        .execute_batch(
-            "CREATE TABLE vault_meta (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
-                format_version INTEGER NOT NULL,
-                kdf_salt BLOB NOT NULL,
-                wrap_nonce BLOB NOT NULL,
-                wrapped_vault_key BLOB NOT NULL
-            );
-            CREATE TABLE encrypted_records (
-                record_id TEXT PRIMARY KEY NOT NULL,
-                nonce BLOB NOT NULL,
-                ciphertext BLOB NOT NULL
-            );",
-        )
-        .map_err(|_| "Could not initialize the vault database".to_string())
+    connection.execute_batch(
+        "CREATE TABLE vault_meta (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            format_version INTEGER NOT NULL,
+            kdf_salt BLOB NOT NULL,
+            wrap_nonce BLOB NOT NULL,
+            wrapped_vault_key BLOB NOT NULL
+         );
+         CREATE TABLE encrypted_records (
+            record_id TEXT PRIMARY KEY NOT NULL,
+            nonce BLOB NOT NULL,
+            ciphertext BLOB NOT NULL
+         );",
+    ).map_err(|_| "Could not initialize the vault database".to_string())
 }
 
 fn derive_wrapping_key(password: &str, salt: &[u8]) -> Result<[u8; KEY_LEN], String> {
@@ -107,54 +148,26 @@ fn derive_wrapping_key(password: &str, salt: &[u8]) -> Result<[u8; KEY_LEN], Str
         .map_err(|_| "Invalid key-derivation configuration".to_string())?;
     let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
     let mut key = [0u8; KEY_LEN];
-    argon
-        .hash_password_into(password.as_bytes(), salt, &mut key)
+    argon.hash_password_into(password.as_bytes(), salt, &mut key)
         .map_err(|_| "Could not derive the vault key".to_string())?;
     Ok(key)
 }
 
-fn encrypt(
-    key: &[u8; KEY_LEN],
-    nonce: &[u8; NONCE_LEN],
-    plaintext: &[u8],
-    aad: &[u8],
-) -> Result<Vec<u8>, String> {
+fn encrypt(key: &[u8; KEY_LEN], nonce: &[u8; NONCE_LEN], plaintext: &[u8], aad: &[u8]) -> Result<Vec<u8>, String> {
     let cipher = XChaCha20Poly1305::new_from_slice(key)
         .map_err(|_| "Invalid encryption key".to_string())?;
-    cipher
-        .encrypt(
-            XNonce::from_slice(nonce),
-            Payload {
-                msg: plaintext,
-                aad,
-            },
-        )
+    cipher.encrypt(XNonce::from_slice(nonce), Payload { msg: plaintext, aad })
         .map_err(|_| "Vault encryption failed".to_string())
 }
 
-fn decrypt(
-    key: &[u8; KEY_LEN],
-    nonce: &[u8],
-    ciphertext: &[u8],
-    aad: &[u8],
-) -> Result<Vec<u8>, String> {
+fn decrypt(key: &[u8; KEY_LEN], nonce: &[u8], ciphertext: &[u8], aad: &[u8]) -> Result<Vec<u8>, String> {
     if nonce.len() != NONCE_LEN {
         return Err("Vault data is invalid or corrupted".into());
     }
     let cipher = XChaCha20Poly1305::new_from_slice(key)
         .map_err(|_| "Invalid encryption key".to_string())?;
-    cipher
-        .decrypt(
-            XNonce::from_slice(nonce),
-            Payload {
-                msg: ciphertext,
-                aad,
-            },
-        )
-        .map_err(|_| {
-            "Vault data could not be authenticated. The password may be incorrect or the vault may be damaged."
-                .to_string()
-        })
+    cipher.decrypt(XNonce::from_slice(nonce), Payload { msg: ciphertext, aad })
+        .map_err(|_| "Vault data could not be authenticated. The password may be incorrect or the vault may be damaged.".to_string())
 }
 
 fn record_aad(id: &str) -> Vec<u8> {
@@ -164,19 +177,13 @@ fn record_aad(id: &str) -> Vec<u8> {
 }
 
 pub fn exists(path: &Path) -> Result<bool, String> {
-    if !path.exists() {
-        return Ok(false);
-    }
+    if !path.exists() { return Ok(false); }
     let connection = connect(path)?;
-    let found: Option<i64> = connection
-        .query_row(
-            "SELECT format_version FROM vault_meta WHERE id=1",
-            [],
-
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|_| "The vault database is unreadable".to_string())?;
+    let found: Option<i64> = connection.query_row(
+        "SELECT format_version FROM vault_meta WHERE id=1",
+        [],
+        |row| row.get(0),
+    ).optional().map_err(|_| "The vault database is unreadable".to_string())?;
     Ok(found.is_some())
 }
 
@@ -184,16 +191,9 @@ pub fn create(path: &Path, password: &str) -> Result<[u8; KEY_LEN], String> {
     let mut salt = [0u8; SALT_LEN];
     let mut vault_key = Zeroizing::new([0u8; KEY_LEN]);
     let mut wrap_nonce = [0u8; NONCE_LEN];
-
-    OsRng
-        .try_fill_bytes(&mut salt)
-        .map_err(|_| "Secure random generation failed".to_string())?;
-    OsRng
-        .try_fill_bytes(&mut vault_key[..])
-        .map_err(|_| "Secure random generation failed".to_string())?;
-    OsRng
-        .try_fill_bytes(&mut wrap_nonce)
-        .map_err(|_| "Secure random generation failed".to_string())?;
+    OsRng.try_fill_bytes(&mut salt).map_err(|_| "Secure random generation failed".to_string())?;
+    OsRng.try_fill_bytes(&mut vault_key[..]).map_err(|_| "Secure random generation failed".to_string())?;
+    OsRng.try_fill_bytes(&mut wrap_nonce).map_err(|_| "Secure random generation failed".to_string())?;
 
     let wrapping_key = Zeroizing::new(derive_wrapping_key(password, &salt)?);
     let wrapped_key = encrypt(&wrapping_key, &wrap_nonce, &vault_key[..], WRAP_AAD)?;
@@ -201,18 +201,11 @@ pub fn create(path: &Path, password: &str) -> Result<[u8; KEY_LEN], String> {
     let result = (|| {
         let connection = connect(path)?;
         create_schema(&connection)?;
-        connection
-            .execute(
-                "INSERT INTO vault_meta (id, format_version, kdf_salt, wrap_nonce, wrapped_vault_key)
-                 VALUES (1, ?1, ?2, ?3, ?4)",
-                params![
-                    FORMAT_VERSION,
-                    salt.as_slice(),
-                    wrap_nonce.as_slice(),
-                    wrapped_key
-                ],
-            )
-            .map_err(|_| "Could not save vault metadata".to_string())?;
+        connection.execute(
+            "INSERT INTO vault_meta (id, format_version, kdf_salt, wrap_nonce, wrapped_vault_key)
+             VALUES (1, ?1, ?2, ?3, ?4)",
+            params![FORMAT_VERSION, salt.as_slice(), wrap_nonce.as_slice(), wrapped_key],
+        ).map_err(|_| "Could not save vault metadata".to_string())?;
         Ok::<(), String>(())
     })();
 
@@ -221,36 +214,25 @@ pub fn create(path: &Path, password: &str) -> Result<[u8; KEY_LEN], String> {
         let _ = std::fs::remove_file(path);
         return Err(error);
     }
-
     Ok(*vault_key)
 }
 
 pub fn unlock(path: &Path, password: &str) -> Result<[u8; KEY_LEN], String> {
-    if !path.exists() {
-        return Err("No vault exists on this device yet".into());
-    }
+    if !path.exists() { return Err("No vault exists on this device yet".into()); }
     let connection = connect(path)?;
-    let (version, salt, nonce, wrapped): (i64, Vec<u8>, Vec<u8>, Vec<u8>) = connection
-        .query_row(
-            "SELECT format_version, kdf_salt, wrap_nonce, wrapped_vault_key
-             FROM vault_meta WHERE id=1",
-            [],
-
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-        )
-        .map_err(|_| "Vault metadata is missing or damaged".to_string())?;
-
+    let (version, salt, nonce, wrapped): (i64, Vec<u8>, Vec<u8>, Vec<u8>) = connection.query_row(
+        "SELECT format_version, kdf_salt, wrap_nonce, wrapped_vault_key FROM vault_meta WHERE id=1",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    ).map_err(|_| "Vault metadata is missing or damaged".to_string())?;
     if version != FORMAT_VERSION || salt.len() != SALT_LEN || nonce.len() != NONCE_LEN {
         return Err("This vault format is unsupported or damaged".into());
     }
-
     let wrapping_key = Zeroizing::new(derive_wrapping_key(password, &salt)?);
     let plaintext = Zeroizing::new(decrypt(&wrapping_key, &nonce, &wrapped, WRAP_AAD)?);
-
     if plaintext.len() != KEY_LEN {
         return Err("Vault key material is invalid".into());
     }
-
     let mut key = [0u8; KEY_LEN];
     key.copy_from_slice(&plaintext);
     Ok(key)
@@ -266,10 +248,11 @@ pub fn add_record(
     category: String,
     extra_fields: serde_json::Value,
 ) -> Result<VaultRecordSummary, String> {
-    if title.trim().is_empty() {
-        return Err("An item title is required".into());
-    }
-
+    if title.trim().is_empty() { return Err("An item title is required".into()); }
+    let favorite = extra_fields.get("favorite").and_then(serde_json::Value::as_bool).unwrap_or(false);
+    let tags = extra_fields.get("tags").and_then(serde_json::Value::as_array).map(|items| items.iter().filter_map(serde_json::Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+    let expires_at = extra_fields.get("expiresAt").and_then(serde_json::Value::as_str).map(str::to_owned);
+    let folder = normalize_folder_path(extra_fields.get("folder").and_then(serde_json::Value::as_str).unwrap_or(""))?;
     let record = VaultRecord {
         id: uuid::Uuid::new_v4().to_string(),
         title,
@@ -277,103 +260,389 @@ pub fn add_record(
         password: Zeroizing::new(password),
         website,
         category,
+        favorite,
+        tags,
+        expires_at,
+        folder,
         extra_fields,
     };
-
-    let envelope = VaultEnvelopeRef {
-        version: 1,
-        record: &record,
-    };
-    let plaintext = Zeroizing::new(
-        serde_json::to_vec(&envelope).map_err(|_| "Could not encode the vault record".to_string())?,
-    );
-
+    let envelope = VaultEnvelopeRef { version: 1, record: &record };
+    let plaintext = Zeroizing::new(serde_json::to_vec(&envelope).map_err(|_| "Could not encode the vault record".to_string())?);
     let mut nonce = [0u8; NONCE_LEN];
-    OsRng
-        .try_fill_bytes(&mut nonce)
-        .map_err(|_| "Secure random generation failed".to_string())?;
+    OsRng.try_fill_bytes(&mut nonce).map_err(|_| "Secure random generation failed".to_string())?;
     let ciphertext = encrypt(key, &nonce, &plaintext, &record_aad(&record.id))?;
-
     let connection = connect(path)?;
-    connection
-        .execute(
-            "INSERT INTO encrypted_records (record_id, nonce, ciphertext) VALUES (?1, ?2, ?3)",
-            params![record.id, nonce.as_slice(), ciphertext],
-        )
-        .map_err(|_| "Could not save the encrypted vault record".to_string())?;
-
+    connection.execute(
+        "INSERT INTO encrypted_records (record_id, nonce, ciphertext) VALUES (?1, ?2, ?3)",
+        params![record.id, nonce.as_slice(), ciphertext],
+    ).map_err(|_| "Could not save the encrypted vault record".to_string())?;
     Ok(VaultRecordSummary {
         id: record.id,
         title: record.title,
         username: record.username,
         website: record.website,
         category: record.category,
+        is_favorite: record.favorite,
+        tags: record.tags,
+        expires_at: record.expires_at,
+        folder: record.folder,
     })
 }
 
 pub fn get_records(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<VaultRecordSummary>, String> {
     let connection = connect(path)?;
-    let mut statement = connection
-        .prepare("SELECT record_id, nonce, ciphertext FROM encrypted_records ORDER BY rowid DESC")
-        .map_err(|_| "Could not read vault records".to_string())?;
-
-    let rows = statement
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, Vec<u8>>(1)?,
-                row.get::<_, Vec<u8>>(2)?,
-            ))
-        })
-        .map_err(|_| "Could not read vault records".to_string())?;
+    let mut statement = connection.prepare(
+        "SELECT r.record_id,r.nonce,r.ciphertext FROM encrypted_records r LEFT JOIN deleted_records d ON d.record_id=r.record_id WHERE d.record_id IS NULL ORDER BY r.rowid DESC"
+    ).map_err(|_| "Could not read vault records".to_string())?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?, row.get::<_, Vec<u8>>(2)?))
+    }).map_err(|_| "Could not read vault records".to_string())?;
 
     let mut records = Vec::new();
     for row in rows {
-        let (id, nonce, ciphertext) =
-            row.map_err(|_| "A vault record could not be read".to_string())?;
+        let (id, nonce, ciphertext) = row.map_err(|_| "A vault record could not be read".to_string())?;
         let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &record_aad(&id))?);
         let envelope: VaultSummaryEnvelope = serde_json::from_slice(&plaintext)
             .map_err(|_| "An encrypted vault record has an invalid format".to_string())?;
-
         if envelope.version != 1 || envelope.record.id != id {
             return Err("An encrypted vault record failed integrity checks".into());
         }
         records.push(envelope.record);
     }
-
     Ok(records)
+}
+
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasswordHealthItem { pub id: String, pub title: String, pub category: String }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasswordHealthReport { pub checked: usize, pub weak: Vec<PasswordHealthItem>, pub reused: Vec<PasswordHealthItem> }
+
+/// Audits passwords locally. Secret values never leave this function.
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasswordBreachItem { pub id: String, pub title: String, pub category: String, pub occurrences: u64 }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasswordBreachReport { pub checked: usize, pub exposed: Vec<PasswordBreachItem> }
+
+/// Returns item metadata and SHA-1 hashes for the trusted Rust command only.
+/// Password values and full hashes never cross the command boundary.
+pub fn password_hashes(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<(PasswordHealthItem, Zeroizing<String>)>, String> {
+    let connection = connect(path)?;
+    let mut statement = connection.prepare("SELECT record_id, nonce, ciphertext FROM encrypted_records ORDER BY rowid DESC")
+        .map_err(|_| "Could not read vault records for the breach check".to_string())?;
+    let rows = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?, row.get::<_, Vec<u8>>(2)?)))
+        .map_err(|_| "Could not read vault records for the breach check".to_string())?;
+    let mut candidates = Vec::new();
+    for row in rows {
+        let (id, nonce, ciphertext) = row.map_err(|_| "A vault record could not be read".to_string())?;
+        let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &record_aad(&id))?);
+        let envelope: VaultEnvelope = serde_json::from_slice(&plaintext)
+            .map_err(|_| "An encrypted vault record has an invalid format".to_string())?;
+        if envelope.version != 1 || envelope.record.id != id {
+            return Err("An encrypted vault record failed integrity checks".into());
+        }
+        if envelope.record.category == "Login" && !envelope.record.password.is_empty() {
+            let digest = Sha1::digest(envelope.record.password.as_bytes());
+            let hash = format!("{:X}", digest);
+            candidates.push((PasswordHealthItem { id, title: envelope.record.title, category: envelope.record.category }, Zeroizing::new(hash)));
+        }
+    }
+    Ok(candidates)
+}
+
+pub fn password_health(path: &Path, key: &[u8; KEY_LEN]) -> Result<PasswordHealthReport, String> {
+    let connection = connect(path)?;
+    let mut statement = connection.prepare("SELECT record_id, nonce, ciphertext FROM encrypted_records ORDER BY rowid DESC")
+        .map_err(|_| "Could not read vault records for the password health check".to_string())?;
+    let rows = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?, row.get::<_, Vec<u8>>(2)?)))
+        .map_err(|_| "Could not read vault records for the password health check".to_string())?;
+    let mut entries: Vec<(PasswordHealthItem, Zeroizing<String>)> = Vec::new();
+    for row in rows {
+        let (id, nonce, ciphertext) = row.map_err(|_| "A vault record could not be read".to_string())?;
+        let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &record_aad(&id))?);
+        let envelope: VaultEnvelope = serde_json::from_slice(&plaintext).map_err(|_| "An encrypted vault record has an invalid format".to_string())?;
+        if envelope.version != 1 || envelope.record.id != id { return Err("An encrypted vault record failed integrity checks".into()); }
+        if envelope.record.category == "Login" && !envelope.record.password.is_empty() {
+            entries.push((PasswordHealthItem { id, title: envelope.record.title, category: envelope.record.category }, envelope.record.password));
+        }
+    }
+    let checked = entries.len();
+    let weak = entries.iter().filter(|(_, password)| password.chars().count() < 12).map(|(item, _)| item.clone()).collect();
+    let mut reused_ids = std::collections::HashSet::new();
+    for i in 0..entries.len() { for j in (i + 1)..entries.len() {
+        if entries[i].1.as_str() == entries[j].1.as_str() {
+            reused_ids.insert(entries[i].0.id.clone()); reused_ids.insert(entries[j].0.id.clone());
+        }
+    }}
+    let reused = entries.iter().filter(|(item, _)| reused_ids.contains(&item.id)).map(|(item, _)| item.clone()).collect();
+    Ok(PasswordHealthReport { checked, weak, reused })
 }
 
 pub fn get_record(path: &Path, key: &[u8; KEY_LEN], record_id: &str) -> Result<VaultRecord, String> {
     let connection = connect(path)?;
-    let (nonce, ciphertext): (Vec<u8>, Vec<u8>) = connection
-        .query_row(
-            "SELECT nonce, ciphertext FROM encrypted_records WHERE record_id=?1",
-            [record_id],
-
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .map_err(|_| "Vault item was not found".to_string())?;
-
+    let (nonce, ciphertext): (Vec<u8>, Vec<u8>) = connection.query_row(
+        "SELECT r.nonce,r.ciphertext FROM encrypted_records r LEFT JOIN deleted_records d ON d.record_id=r.record_id WHERE r.record_id=?1 AND d.record_id IS NULL",
+        [record_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).map_err(|_| "Vault item was not found".to_string())?;
     let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &record_aad(record_id))?);
     let envelope: VaultEnvelope = serde_json::from_slice(&plaintext)
         .map_err(|_| "An encrypted vault record has an invalid format".to_string())?;
-
     if envelope.version != 1 || envelope.record.id != record_id {
         return Err("An encrypted vault record failed integrity checks".into());
     }
-
     Ok(envelope.record)
 }
 
-pub fn delete_record(path: &Path, record_id: &str) -> Result<(), String> {
+pub fn update_record(
+    path: &Path, key: &[u8; KEY_LEN], record_id: String, title: String,
+    username: String, password: String, website: String, category: String,
+    extra_fields: serde_json::Value,
+) -> Result<VaultRecordSummary, String> {
+    if title.trim().is_empty() { return Err("An item title is required".into()); }
+    let favorite = extra_fields.get("favorite").and_then(serde_json::Value::as_bool).unwrap_or(false);
+    let tags = extra_fields.get("tags").and_then(serde_json::Value::as_array).map(|items| items.iter().filter_map(serde_json::Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+    let expires_at = extra_fields.get("expiresAt").and_then(serde_json::Value::as_str).map(str::to_owned);
+    let folder = normalize_folder_path(extra_fields.get("folder").and_then(serde_json::Value::as_str).unwrap_or(""))?;
+    let record = VaultRecord {
+        id: record_id, title, username, password: Zeroizing::new(password), website,
+        category, favorite, tags, expires_at, folder, extra_fields,
+    };
+    let envelope = VaultEnvelopeRef { version: 1, record: &record };
+    let plaintext = Zeroizing::new(serde_json::to_vec(&envelope)
+        .map_err(|_| "Could not encode the vault record".to_string())?);
+    let mut nonce = [0u8; NONCE_LEN];
+    OsRng.try_fill_bytes(&mut nonce).map_err(|_| "Secure random generation failed".to_string())?;
+    let ciphertext = encrypt(key, &nonce, &plaintext, &record_aad(&record.id))?;
+    let mut connection = connect(path)?;
+    let transaction = connection.transaction().map_err(|_| "Could not begin the item update".to_string())?;
+    let previous: Option<(Vec<u8>, Vec<u8>)> = transaction.query_row(
+        "SELECT nonce, ciphertext FROM encrypted_records WHERE record_id=?1",
+        [&record.id], |row| Ok((row.get(0)?, row.get(1)?)),
+    ).optional().map_err(|_| "Could not read the previous encrypted item version".to_string())?;
+    let (old_nonce, old_ciphertext) = previous.ok_or_else(|| "Vault item was not found".to_string())?;
+    let created_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| "System clock is invalid".to_string())?.as_secs() as i64;
+    transaction.execute(
+        "INSERT INTO encrypted_item_history (record_id, created_at, nonce, ciphertext) VALUES (?1, ?2, ?3, ?4)",
+        params![record.id, created_at, old_nonce, old_ciphertext],
+    ).map_err(|_| "Could not preserve the previous encrypted item version".to_string())?;
+    transaction.execute(
+        "UPDATE encrypted_records SET nonce=?1, ciphertext=?2 WHERE record_id=?3",
+        params![nonce.as_slice(), ciphertext, record.id],
+    ).map_err(|_| "Could not update the encrypted vault record".to_string())?;
+    transaction.commit().map_err(|_| "Could not safely commit the item update".to_string())?;
+    Ok(VaultRecordSummary {
+        id: record.id, title: record.title, username: record.username, website: record.website,
+        category: record.category, is_favorite: record.favorite, tags: record.tags,
+        expires_at: record.expires_at,
+        folder: record.folder,
+    })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultRecordHistorySummary {
+    pub id: i64,
+    pub created_at: i64,
+    pub title: String,
+    pub username: String,
+    pub website: String,
+    pub category: String,
+}
+
+pub fn get_record_history(path: &Path, key: &[u8; KEY_LEN], record_id: &str)
+    -> Result<Vec<VaultRecordHistorySummary>, String> {
+    let connection = connect(path)?;
+    let mut statement = connection.prepare(
+        "SELECT history_id, created_at, nonce, ciphertext FROM encrypted_item_history WHERE record_id=?1 ORDER BY history_id DESC"
+    ).map_err(|_| "Could not read item history".to_string())?;
+    let rows = statement.query_map([record_id], |row| Ok((
+        row.get::<_, i64>(0)?, row.get::<_, i64>(1)?,
+        row.get::<_, Vec<u8>>(2)?, row.get::<_, Vec<u8>>(3)?
+    ))).map_err(|_| "Could not read item history".to_string())?;
+    let mut history = Vec::new();
+    for row in rows {
+        let (id, created_at, nonce, ciphertext) = row.map_err(|_| "An item history version could not be read".to_string())?;
+        let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &record_aad(record_id))?);
+        let envelope: VaultSummaryEnvelope = serde_json::from_slice(&plaintext)
+            .map_err(|_| "An encrypted item history version has an invalid format".to_string())?;
+        if envelope.version != 1 || envelope.record.id != record_id {
+            return Err("An item history version failed integrity checks".into());
+        }
+        history.push(VaultRecordHistorySummary {
+            id, created_at, title: envelope.record.title, username: envelope.record.username,
+            website: envelope.record.website, category: envelope.record.category,
+        });
+    }
+    Ok(history)
+}
+
+pub fn restore_record_history(path: &Path, key: &[u8; KEY_LEN], record_id: &str, history_id: i64)
+    -> Result<(), String> {
+    let mut connection = connect(path)?;
+    let transaction = connection.transaction().map_err(|_| "Could not begin the history restore".to_string())?;
+    let current: (Vec<u8>, Vec<u8>) = transaction.query_row(
+        "SELECT nonce, ciphertext FROM encrypted_records WHERE record_id=?1",
+        [record_id], |row| Ok((row.get(0)?, row.get(1)?)),
+    ).map_err(|_| "Vault item was not found".to_string())?;
+    let previous: (Vec<u8>, Vec<u8>) = transaction.query_row(
+        "SELECT nonce, ciphertext FROM encrypted_item_history WHERE history_id=?1 AND record_id=?2",
+        params![history_id, record_id], |row| Ok((row.get(0)?, row.get(1)?)),
+    ).map_err(|_| "That history version was not found for this item".to_string())?;
+    let plaintext = Zeroizing::new(decrypt(key, &previous.0, &previous.1, &record_aad(record_id))?);
+    let envelope: VaultEnvelope = serde_json::from_slice(&plaintext)
+        .map_err(|_| "The selected history version has an invalid format".to_string())?;
+    if envelope.version != 1 || envelope.record.id != record_id {
+        return Err("The selected history version failed integrity checks".into());
+    }
+    let created_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| "System clock is invalid".to_string())?.as_secs() as i64;
+    transaction.execute(
+        "INSERT INTO encrypted_item_history (record_id, created_at, nonce, ciphertext) VALUES (?1, ?2, ?3, ?4)",
+        params![record_id, created_at, current.0, current.1],
+    ).map_err(|_| "Could not preserve the current item before restoring".to_string())?;
+    transaction.execute(
+        "UPDATE encrypted_records SET nonce=?1, ciphertext=?2 WHERE record_id=?3",
+        params![previous.0, previous.1, record_id],
+    ).map_err(|_| "Could not restore the selected item version".to_string())?;
+    transaction.commit().map_err(|_| "Could not safely commit the history restore".to_string())?;
+    Ok(())
+}
+pub fn change_master_password(
+    path: &Path,
+    key: &[u8; KEY_LEN],
+    new_password: &str,
+) -> Result<(), String> {
+    if new_password.chars().count() < 12 {
+        return Err("The master password must contain at least 12 characters".into());
+    }
+    let mut salt = [0u8; SALT_LEN];
+    let mut nonce = [0u8; NONCE_LEN];
+    OsRng.try_fill_bytes(&mut salt)
+        .map_err(|_| "Secure random generation failed".to_string())?;
+    OsRng.try_fill_bytes(&mut nonce)
+        .map_err(|_| "Secure random generation failed".to_string())?;
+    let wrapping_key = Zeroizing::new(derive_wrapping_key(new_password, &salt)?);
+    let wrapped_key = encrypt(&wrapping_key, &nonce, key, WRAP_AAD)?;
+
+    let mut connection = connect(path)?;
+    let transaction = connection.transaction()
+        .map_err(|_| "Could not begin the master-password update".to_string())?;
+    let changed = transaction.execute(
+        "UPDATE vault_meta SET kdf_salt=?1, wrap_nonce=?2, wrapped_vault_key=?3 WHERE id=1 AND format_version=?4",
+        params![salt.as_slice(), nonce.as_slice(), wrapped_key, FORMAT_VERSION],
+    ).map_err(|_| "Could not update the master-password protection".to_string())?;
+    if changed != 1 {
+        return Err("Vault metadata is missing or uses an unsupported format".into());
+    }
+    transaction.commit()
+        .map_err(|_| "Could not safely commit the master-password update".to_string())?;
+    Ok(())
+}
+
+pub fn delete_record(path:&Path,id:&str)->Result<(),String>{let c=connect(path)?;let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_|"System clock is invalid".to_string())?.as_secs() as i64;let n=c.execute("INSERT INTO deleted_records(record_id,deleted_at) SELECT record_id,?2 FROM encrypted_records WHERE record_id=?1 AND NOT EXISTS(SELECT 1 FROM deleted_records WHERE record_id=?1)",params![id,now]).map_err(|_|"Could not move item to Trash".to_string())?;if n!=1{return Err("Vault item was not found or is already in Trash".into());}Ok(())}
+#[derive(Debug,Clone,Serialize)]
+#[serde(rename_all="camelCase")]
+pub struct TrashedRecordSummary{pub record:VaultRecordSummary,pub deleted_at:i64}
+pub fn get_trash_records(path:&Path,key:&[u8;KEY_LEN])->Result<Vec<TrashedRecordSummary>,String>{let c=connect(path)?;let mut s=c.prepare("SELECT r.record_id,r.nonce,r.ciphertext,d.deleted_at FROM encrypted_records r JOIN deleted_records d ON d.record_id=r.record_id ORDER BY d.deleted_at DESC").map_err(|_|"Could not read Trash".to_string())?;let rows=s.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,Vec<u8>>(1)?,r.get::<_,Vec<u8>>(2)?,r.get::<_,i64>(3)?))).map_err(|_|"Could not read Trash".to_string())?;let mut out=Vec::new();for row in rows{let(id,n,cipher,at)=row.map_err(|_|"A trashed item could not be read".to_string())?;let plain=Zeroizing::new(decrypt(key,&n,&cipher,&record_aad(&id))?);let env:VaultSummaryEnvelope=serde_json::from_slice(&plain).map_err(|_|"A trashed item has an invalid format".to_string())?;if env.version!=1||env.record.id!=id{return Err("A trashed item failed integrity checks".into());}out.push(TrashedRecordSummary{record:env.record,deleted_at:at});}Ok(out)}
+pub fn restore_deleted_record(path:&Path,id:&str)->Result<(),String>{let c=connect(path)?;let n=c.execute("DELETE FROM deleted_records WHERE record_id=?1",[id]).map_err(|_|"Could not restore item".to_string())?;if n!=1{return Err("Trashed item was not found".into());}Ok(())}
+pub fn permanently_delete_record(path:&Path,id:&str)->Result<(),String>{let mut c=connect(path)?;let tx=c.transaction().map_err(|_|"Could not begin permanent deletion".to_string())?;tx.execute("DELETE FROM encrypted_item_history WHERE record_id=?1",[id]).map_err(|_|"Could not delete item history".to_string())?;tx.execute("DELETE FROM deleted_records WHERE record_id=?1",[id]).map_err(|_|"Could not remove Trash metadata".to_string())?;let n=tx.execute("DELETE FROM encrypted_records WHERE record_id=?1",[id]).map_err(|_|"Could not permanently delete item".to_string())?;if n!=1{return Err("Trashed item was not found".into());}tx.commit().map_err(|_|"Could not commit permanent deletion".to_string())?;Ok(())}
+
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardEntrySummary { pub id: i64, pub created_at: i64 }
+
+const CLIPBOARD_HISTORY_LIMIT: i64 = 50;
+const CLIPBOARD_RETENTION_SECONDS: i64 = 7 * 24 * 60 * 60;
+const CLIPBOARD_MAX_BYTES: usize = 1024 * 1024;
+
+fn clipboard_aad(id: i64) -> Vec<u8> {
+    format!("MasterKey encrypted clipboard v1:{id}").into_bytes()
+}
+
+pub fn add_clipboard_entry(path: &Path, key: &[u8; KEY_LEN], value: &str) -> Result<ClipboardEntrySummary, String> {
+    if value.is_empty() { return Err("There is nothing to save to clipboard history".into()); }
+    if value.len() > CLIPBOARD_MAX_BYTES { return Err("Clipboard entries must be 1 MiB or smaller".into()); }
+    let plaintext = Zeroizing::new(value.as_bytes().to_vec());
+    let mut nonce = [0u8; NONCE_LEN];
+    OsRng.try_fill_bytes(&mut nonce).map_err(|_| "Secure random generation failed".to_string())?;
+    let created_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| "System clock is invalid".to_string())?.as_secs() as i64;
+    let mut connection = connect(path)?;
+    let transaction = connection.transaction().map_err(|_| "Could not begin clipboard history update".to_string())?;
+    transaction.execute(
+        "INSERT INTO encrypted_clipboard_history (created_at, nonce, ciphertext) VALUES (?1, ?2, X'')",
+        params![created_at, nonce.as_slice()],
+    ).map_err(|_| "Could not create clipboard history entry".to_string())?;
+    let id = transaction.last_insert_rowid();
+    let ciphertext = encrypt(key, &nonce, &plaintext, &clipboard_aad(id))?;
+    transaction.execute("UPDATE encrypted_clipboard_history SET ciphertext=?1 WHERE clipboard_id=?2",
+        params![ciphertext, id]).map_err(|_| "Could not encrypt clipboard history entry".to_string())?;
+    transaction.execute(
+        "DELETE FROM encrypted_clipboard_history
+         WHERE clipboard_id IN (
+            SELECT clipboard_id FROM encrypted_clipboard_history
+            ORDER BY created_at DESC, clipboard_id DESC
+            LIMIT -1 OFFSET ?1
+         ) OR created_at < ?2",
+        params![CLIPBOARD_HISTORY_LIMIT, created_at.saturating_sub(CLIPBOARD_RETENTION_SECONDS)],
+    ).map_err(|_| "Could not prune clipboard history".to_string())?;
+    transaction.commit().map_err(|_| "Could not safely save clipboard history".to_string())?;
+    Ok(ClipboardEntrySummary { id, created_at })
+}
+
+pub fn get_clipboard_history(path: &Path) -> Result<Vec<ClipboardEntrySummary>, String> {
+    let connection = connect(path)?;
+    let mut statement = connection.prepare(
+        "SELECT clipboard_id, created_at FROM encrypted_clipboard_history
+         ORDER BY created_at DESC, clipboard_id DESC LIMIT ?1"
+    ).map_err(|_| "Could not read clipboard history".to_string())?;
+    let rows = statement.query_map([CLIPBOARD_HISTORY_LIMIT], |row| {
+        Ok(ClipboardEntrySummary { id: row.get(0)?, created_at: row.get(1)? })
+    }).map_err(|_| "Could not read clipboard history".to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|_| "A clipboard history entry could not be read".to_string())
+}
+
+pub fn get_clipboard_entry(path: &Path, key: &[u8; KEY_LEN], id: i64) -> Result<Zeroizing<String>, String> {
+    if id <= 0 { return Err("Clipboard history entry was not found".into()); }
+    let connection = connect(path)?;
+    let (nonce, ciphertext): (Vec<u8>, Vec<u8>) = connection.query_row(
+        "SELECT nonce, ciphertext FROM encrypted_clipboard_history WHERE clipboard_id=?1",
+        [id], |row| Ok((row.get(0)?, row.get(1)?)),
+    ).map_err(|_| "Clipboard history entry was not found".to_string())?;
+    let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &clipboard_aad(id))?);
+    let value = String::from_utf8(plaintext.to_vec()).map_err(|_| "Clipboard history entry is not valid text".to_string())?;
+    Ok(Zeroizing::new(value))
+}
+
+pub fn delete_clipboard_entry(path: &Path, id: i64) -> Result<(), String> {
+    let connection = connect(path)?;
+    let changed = connection
+        .execute(
+            "DELETE FROM encrypted_clipboard_history WHERE clipboard_id=?1",
+            [id],
+        )
+        .map_err(|_| "Could not delete clipboard history entry".to_string())?;
+    if changed == 0 {
+        return Err("Clipboard history entry was not found".into());
+    }
+    Ok(())
+}
+
+pub fn clear_clipboard_history(path: &Path) -> Result<(), String> {
     let connection = connect(path)?;
     connection
-        .execute(
-            "DELETE FROM encrypted_records WHERE record_id=?1",
-            [record_id],
-        )
-        .map_err(|_| "Could not delete the vault record".to_string())?;
+        .execute("DELETE FROM encrypted_clipboard_history", [])
+        .map_err(|_| "Could not clear clipboard history".to_string())?;
     Ok(())
 }
 
@@ -382,31 +651,97 @@ mod tests {
     use super::*;
 
     #[test]
+    fn clipboard_history_is_encrypted_and_metadata_only() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "clipboard history test passphrase").unwrap();
+        let secret = "unique-clipboard-secret-9f2a";
+        let saved = add_clipboard_entry(&path, &key, secret).unwrap();
+        let listing = get_clipboard_history(&path).unwrap();
+        assert_eq!(listing.len(), 1);
+        assert_eq!(listing[0].id, saved.id);
+        assert!(!serde_json::to_string(&listing).unwrap().contains(secret));
+        assert_eq!(
+            get_clipboard_entry(&path, &key, saved.id).unwrap().as_str(),
+            secret
+        );
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(!bytes
+            .windows(secret.len())
+            .any(|window| window == secret.as_bytes()));
+    }
+
+    #[test]
+    fn clipboard_history_uses_unique_nonces_and_supports_delete_and_clear() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "another clipboard test passphrase").unwrap();
+        let first = add_clipboard_entry(&path, &key, "first value").unwrap();
+        let second = add_clipboard_entry(&path, &key, "second value").unwrap();
+        let connection = connect(&path).unwrap();
+        let nonces: Vec<Vec<u8>> = {
+            let mut statement = connection
+                .prepare("SELECT nonce FROM encrypted_clipboard_history ORDER BY clipboard_id")
+                .unwrap();
+            let rows = statement.query_map([], |row| row.get(0)).unwrap();
+            rows.collect::<Result<Vec<_>, _>>().unwrap()
+        };
+        assert_eq!(nonces.len(), 2);
+        assert_ne!(nonces[0], nonces[1]);
+        delete_clipboard_entry(&path, first.id).unwrap();
+        assert!(get_clipboard_entry(&path, &key, first.id).is_err());
+        clear_clipboard_history(&path).unwrap();
+        assert!(get_clipboard_history(&path).unwrap().is_empty());
+        assert_ne!(first.id, second.id);
+    }
+
+    #[test]
+    fn clipboard_history_rejects_oversized_entries() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "clipboard size test passphrase").unwrap();
+        assert!(add_clipboard_entry(&path, &key, &"x".repeat(CLIPBOARD_MAX_BYTES + 1)).is_err());
+    }
+
+    #[test]
     fn vault_round_trip_and_wrong_password_rejection() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("vault.sqlite3");
         let key = create(&path, "a sufficiently long test passphrase").unwrap();
-
         let saved = add_record(
-            &path,
-            &key,
-            "Test account".into(),
-            "test-user".into(),
-            "not-a-real-password".into(),
-            "example.test".into(),
-            "Login".into(),
-            serde_json::json!({}),
-        )
-        .unwrap();
+            &path, &key, "Test account".into(), "test-user".into(),
+            "not-a-real-password".into(), "example.test".into(), "Login".into(),
+            serde_json::json!({"tags":["personal","important"],"expiresAt":"2027-03-15","folder":"Personal/Finance/Banking"}),
+        ).unwrap();
 
+        assert_eq!(saved.tags, vec!["personal", "important"]);
+        assert_eq!(saved.expires_at.as_deref(), Some("2027-03-15"));
+        assert_eq!(saved.folder, "Personal/Finance/Banking");
         let unlocked = unlock(&path, "a sufficiently long test passphrase").unwrap();
         let records = get_records(&path, &unlocked).unwrap();
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].id, saved.id);
-
+        assert_eq!(records[0].tags, vec!["personal", "important"]);
+        assert_eq!(records[0].expires_at.as_deref(), Some("2027-03-15"));
+        assert_eq!(records[0].folder, "Personal/Finance/Banking");
         let retrieved = get_record(&path, &unlocked, &saved.id).unwrap();
         assert_eq!(retrieved.password.as_str(), "not-a-real-password");
+        assert_eq!(retrieved.tags, vec!["personal", "important"]);
+        assert_eq!(retrieved.expires_at.as_deref(), Some("2027-03-15"));
+        assert_eq!(retrieved.folder, "Personal/Finance/Banking");
         assert!(unlock(&path, "incorrect passphrase").is_err());
+    }
+
+    #[test]
+    fn folder_paths_are_normalized_and_validated() {
+        assert_eq!(
+            normalize_folder_path("  Personal / Finance / Banking  ").unwrap(),
+            "Personal/Finance/Banking"
+        );
+        assert_eq!(normalize_folder_path("").unwrap(), "");
+        assert!(normalize_folder_path("Personal//Banking").is_err());
+        assert!(normalize_folder_path("../Secrets").is_err());
+        assert!(normalize_folder_path("a/b/c/d/e/f/g/h/i").is_err());
     }
 
     #[test]
@@ -414,7 +749,6 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("vault.sqlite3");
         let key = create(&path, "another sufficiently long passphrase").unwrap();
-
         add_record(
             &path,
             &key,
@@ -426,7 +760,6 @@ mod tests {
             serde_json::json!({}),
         )
         .unwrap();
-
         let bytes = std::fs::read(&path).unwrap();
         assert!(!bytes
             .windows(b"distinctive-secret".len())
@@ -434,5 +767,186 @@ mod tests {
         assert!(!bytes
             .windows(b"DistinctiveTitle".len())
             .any(|w| w == b"DistinctiveTitle"));
+    }
+    #[test]
+    fn record_update_reencrypts_and_preserves_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "a sufficiently long update test passphrase").unwrap();
+        let saved = add_record(
+            &path,
+            &key,
+            "Old title".into(),
+            "old-user".into(),
+            "old-secret".into(),
+            "old.example".into(),
+            "Login".into(),
+            serde_json::json!({"notes":"old note"}),
+        )
+        .unwrap();
+
+        let updated = update_record(
+            &path,
+            &key,
+            saved.id.clone(),
+            "New title".into(),
+            "new-user".into(),
+            "new-secret".into(),
+            "new.example".into(),
+            "Login".into(),
+            serde_json::json!({"notes":"updated note"}),
+        )
+        .unwrap();
+
+        assert_eq!(updated.id, saved.id);
+        assert_eq!(updated.title, "New title");
+        let loaded = get_record(&path, &key, &saved.id).unwrap();
+        assert_eq!(loaded.username, "new-user");
+        assert_eq!(loaded.password.as_str(), "new-secret");
+        assert_eq!(loaded.website, "new.example");
+        assert_eq!(loaded.extra_fields["notes"], "updated note");
+    }
+
+    #[test]
+    fn item_history_preserves_encrypted_versions_and_restore_is_reversible() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "a sufficiently long history test passphrase").unwrap();
+        let saved = add_record(
+            &path,
+            &key,
+            "Original".into(),
+            "old-user".into(),
+            "old-secret".into(),
+            "old.example".into(),
+            "Login".into(),
+            serde_json::json!({"notes":"first"}),
+        )
+        .unwrap();
+        update_record(
+            &path,
+            &key,
+            saved.id.clone(),
+            "Updated".into(),
+            "new-user".into(),
+            "new-secret".into(),
+            "new.example".into(),
+            "Login".into(),
+            serde_json::json!({"notes":"second"}),
+        )
+        .unwrap();
+        let history = get_record_history(&path, &key, &saved.id).unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].title, "Original");
+        assert_eq!(history[0].username, "old-user");
+        restore_record_history(&path, &key, &saved.id, history[0].id).unwrap();
+        let restored = get_record(&path, &key, &saved.id).unwrap();
+        assert_eq!(restored.title, "Original");
+        assert_eq!(restored.password.as_str(), "old-secret");
+        let history_after_restore = get_record_history(&path, &key, &saved.id).unwrap();
+        assert_eq!(history_after_restore.len(), 2);
+        assert_eq!(history_after_restore[0].title, "Updated");
+        let db = std::fs::read(&path).unwrap();
+        assert!(!db.windows(b"old-secret".len()).any(|w| w == b"old-secret"));
+        assert!(!db.windows(b"new-secret".len()).any(|w| w == b"new-secret"));
+    }
+
+    #[test]
+    fn master_password_change_rewraps_the_same_vault_key() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let old_password = "old sufficiently long passphrase";
+        let new_password = "new sufficiently long passphrase";
+        let key = create(&path, old_password).unwrap();
+        let saved = add_record(
+            &path,
+            &key,
+            "Account".into(),
+            "user".into(),
+            "secret".into(),
+            "example.test".into(),
+            "Login".into(),
+            serde_json::json!({}),
+        )
+        .unwrap();
+
+        change_master_password(&path, &key, new_password).unwrap();
+
+        assert!(unlock(&path, old_password).is_err());
+        let unlocked = unlock(&path, new_password).unwrap();
+        assert_eq!(unlocked, key);
+        let loaded = get_record(&path, &unlocked, &saved.id).unwrap();
+        assert_eq!(loaded.password.as_str(), "secret");
+    }
+
+    #[test]
+    fn password_health_reports_weak_and_reused_without_returning_secrets() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "a sufficiently long health test passphrase").unwrap();
+        add_record(
+            &path,
+            &key,
+            "Weak".into(),
+            "one".into(),
+            "short".into(),
+            "one.test".into(),
+            "Login".into(),
+            serde_json::json!({}),
+        )
+        .unwrap();
+        add_record(
+            &path,
+            &key,
+            "Reuse A".into(),
+            "two".into(),
+            "a-long-shared-password".into(),
+            "two.test".into(),
+            "Login".into(),
+            serde_json::json!({}),
+        )
+        .unwrap();
+        add_record(
+            &path,
+            &key,
+            "Reuse B".into(),
+            "three".into(),
+            "a-long-shared-password".into(),
+            "three.test".into(),
+            "Login".into(),
+            serde_json::json!({}),
+        )
+        .unwrap();
+        let report = password_health(&path, &key).unwrap();
+        assert_eq!(report.checked, 3);
+        assert_eq!(report.weak.len(), 1);
+        assert_eq!(report.weak[0].title, "Weak");
+        assert_eq!(report.reused.len(), 2);
+        let encoded = serde_json::to_string(&report).unwrap();
+        assert!(!encoded.contains("a-long-shared-password"));
+        assert!(!encoded.contains("short"));
+    }
+
+    #[test]
+    fn breach_check_hashes_password_locally_and_returns_no_plaintext() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "a sufficiently long breach test passphrase").unwrap();
+        let saved = add_record(
+            &path,
+            &key,
+            "Test login".into(),
+            "user".into(),
+            "password".into(),
+            "example.test".into(),
+            "Login".into(),
+            serde_json::json!({}),
+        )
+        .unwrap();
+        let hashes = password_hashes(&path, &key).unwrap();
+        assert_eq!(hashes.len(), 1);
+        assert_eq!(hashes[0].0.id, saved.id);
+        assert_eq!(hashes[0].1.as_str(), "5BAA6");
+        assert!(!hashes[0].1.contains("password"));
     }
 }
