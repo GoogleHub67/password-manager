@@ -34,7 +34,8 @@
 - ❌ Multiple independent vaults
 - ❌ Custom item types and fields
 - ❌ Attachments
-- ❌ Bulk item management
+- ⚠️ Multi-select browsing and copy selected item names
+- ❌ Bulk delete, move, and favourite management
 
 ## 2. Supported Item Types
 
