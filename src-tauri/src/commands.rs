@@ -129,6 +129,10 @@ pub fn reauthenticate_vault(
     let master_password = Zeroizing::new(master_password);
     let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
     let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    let _verified_key = Zeroizing::new(vault::unlock(&unlocked.database_path, &master_password)?);
+    Ok(())
+}
+
     let mut throttle = session.unlock_throttle.lock().map_err(|_| "Authentication state is unavailable".to_string())?;
     let _verified_key = Zeroizing::new(verify_password_with_throttle(
         &unlocked.database_path,

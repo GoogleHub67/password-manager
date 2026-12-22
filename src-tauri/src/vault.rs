@@ -29,14 +29,6 @@ pub struct VaultRecord {
     pub website: String,
     pub category: String,
     #[serde(default)]
-    pub favorite: bool,
-    #[serde(default)]
-    pub tags: Vec<String>,
-    #[serde(default)]
-    pub expires_at: Option<String>,
-    #[serde(default)]
-    pub folder: String,
-    #[serde(default)]
     pub extra_fields: serde_json::Value,
 }
 
@@ -710,6 +702,7 @@ mod tests {
         let key = create(&path, "a sufficiently long test passphrase").unwrap();
         let saved = add_record(
             &path, &key, "Test account".into(), "test-user".into(),
+            "not-a-real-password".into(), "example.test".into(), "Login".into(), serde_json::json!({}),
             "not-a-real-password".into(), "example.test".into(), "Login".into(),
             serde_json::json!({"tags":["personal","important"],"expiresAt":"2027-03-15","folder":"Personal/Finance/Banking"}),
         ).unwrap();
@@ -750,6 +743,9 @@ mod tests {
         let path = directory.path().join("vault.sqlite3");
         let key = create(&path, "another sufficiently long passphrase").unwrap();
         add_record(
+            &path, &key, "DistinctiveTitle".into(), "distinctive-user".into(),
+            "distinctive-secret".into(), "example.test".into(), "Login".into(), serde_json::json!({}),
+        ).unwrap();
             &path,
             &key,
             "DistinctiveTitle".into(),
