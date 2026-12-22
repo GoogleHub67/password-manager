@@ -1,57 +1,49 @@
 # MasterKey Development Roadmap
 
-**Legend:**
-- ✅ Done: Implemented and committed.
-- ❌ Not done: Planned, incomplete, or not yet implemented.
+**Legend**
+- ✅ Implemented in the current `main` branch.
+- ❌ Planned or not yet implemented.
+- ⚠️ Implemented as a basic development feature; requires additional testing or security review.
 
-> **Note:** Implemented does not necessarily mean CI-verified or production-ready. Security-sensitive features require further testing and review.
+> Roadmap status is based on the current main branch. A feature is not production-ready merely because its interface exists. Use sample data only until the application has been independently reviewed.
 
-## 1. Core Vault
+## 1. Core Vault and Item Management
 
-- ✅ Encrypted local vault foundation
-- ✅ Rust-based security-critical backend
-- ✅ SQLite local storage
-- ✅ Master-password authentication
-- ✅ Vault lock and unlock
-- ✅ Typed vault items
-- ✅ Sensitive-field masking
-- ✅ Edit existing vault items
-- ✅ Duplicate vault items
-- ✅ Favorites
-- ✅ Tags
-- ✅ Folders
-- ✅ Nested folders
-- ✅ Sorting and searching
-- ✅ Keyboard shortcut for vault search (`Ctrl+K` / `Cmd+K`)
+- ✅ Local vault creation and master-password unlock
+- ✅ Rust backend and SQLite storage foundation
+- ✅ Encrypted record storage
+- ✅ Typed item creation
+- ✅ Item detail view
+- ✅ Reveal and hide secret fields
+- ✅ Delete vault items
+- ✅ Category navigation and counts
+- ✅ Search by title, username, website, and category
+- ✅ Clear search control
+- ✅ Search keyboard shortcut (Ctrl+K / Cmd+K)
+- ✅ Escape clears and closes the focused search
+- ✅ Alphabetical sorting (A–Z and Z–A)
+- ✅ Compact and comfortable list density
+- ✅ Empty-search recovery action
+- ❌ Editing and duplicating existing items
+- ❌ Favorites, tags, and folders
 - ❌ Multiple independent vaults
 - ❌ Custom item types and fields
-- ❌ File attachments
-- ❌ Item sharing permissions
-- ❌ Advanced bulk operations
+- ❌ Attachments
+- ❌ Bulk item management
 
-## 2. Supported Vault Item Types
+## 2. Supported Item Types
 
 - ✅ Login credentials
 - ✅ Secure notes
 - ✅ Payment cards
 - ✅ Identities
-- ✅ SSH keys
-- ✅ GPG keys
-- ✅ API credentials
-- ✅ Wi-Fi credentials
-- ✅ Software licences
-- ✅ Database credentials
-- ✅ Certificates
-- ✅ Bank accounts
-- ❌ Custom item templates
-- ❌ Additional specialised credential types
+- ✅ Additional developer and infrastructure credential templates
+- ❌ Custom templates
+- ❌ Expanded specialised credential types
 
 ## 3. Password and Credential Generators
 
-- ✅ Cryptographically secure password generator
-- ✅ Configurable password length
-- ✅ Character selection
-- ✅ Secure random selection
+- ❌ Cryptographically secure password generator
 - ❌ Passphrase generator
 - ❌ Username generator
 - ❌ Generator profiles and presets
@@ -59,227 +51,157 @@
 
 ## 4. Authentication and Account Security
 
-- ✅ Master-password change
-- ✅ Authentication retry throttling
-- ✅ Automatic vault lock
-- ✅ Automatic secret re-masking after 30 seconds
+- ✅ Master-password authentication
+- ✅ Vault lock and unlock
+- ⚠️ Secure-note opening requires master-password reauthentication
+- ❌ Authentication retry throttling
+- ❌ Automatic vault lock
+- ❌ Master-password change
 - ❌ MasterKey two-factor authentication
-- ❌ TOTP-based account authentication
-- ❌ PIN unlock
-- ❌ Windows Hello integration
-- ❌ Biometric authentication
+- ❌ PIN or platform biometric unlock
 - ❌ Hardware security key support
 - ❌ Passkeys
-- ❌ Recovery key
-- ❌ Emergency access
+- ❌ Recovery key and emergency access
 - ❌ Device and session management
 - ❌ Remote session revocation
-- ❌ Trusted-device management
-- ❌ Security notifications
 
 ## 5. TOTP and Two-Factor Codes
 
-- ✅ TOTP generation
-- ✅ TOTP countdown interface
-- ❌ TOTP provisioning and scanning workflow
+- ❌ TOTP provisioning and generation
 - ❌ TOTP import and export
 - ❌ TOTP autofill
-- ❌ Hardware-backed protection for relevant secrets
+- ❌ Hardware-backed protection for authenticator secrets
 
-## 6. Password Health and Security Auditing
+## 6. Password Health
 
-- ✅ Password health checks
-- ✅ Weak-password detection
-- ✅ Reused-password detection
-- ✅ Breached-password checking using Have I Been Pwned's k-anonymity approach
-- ❌ Full security dashboard
-- ❌ Password age analysis
-- ❌ Exposed credentials monitoring
+- ❌ Weak-password detection
+- ❌ Reused-password detection
+- ❌ Breached-password checking
+- ❌ Password-age analysis
 - ❌ Security recommendations and remediation workflow
 - ❌ Scheduled security audits
 
 ## 7. History and Recovery
 
-- ✅ Encrypted item version history
-- ✅ View previous versions
-- ✅ Restore previous versions
-- ✅ Expiry metadata
-- ✅ Expiry filtering
-- ❌ Deleted-item recovery / trash
-- ❌ Configurable retention policies
-- ❌ Full vault recovery workflow
-- ❌ Recovery-key-based restoration
+- ❌ Encrypted item version history
+- ❌ Deleted-item recovery / Trash
+- ❌ Configurable retention
+- ❌ Vault recovery workflow
 
 ## 8. Clipboard Manager
 
-- ✅ Encrypted clipboard history storage
-- ✅ Clipboard history interface
-- ✅ Manually save clipboard entries
-- ✅ Restore clipboard entries
-- ✅ Delete individual entries
-- ✅ Clear clipboard history
-- ❌ Automatic clipboard monitoring
+- ⚠️ Explicit copy controls for item name, username, and website URL
+- ❌ Encrypted clipboard history
+- ❌ Clipboard history interface
 - ❌ Automatic clipboard clearing
 - ❌ Configurable clipboard retention
-- ❌ Native Rust clipboard bridge
-- ❌ Complete hardening of frontend clipboard handling
+- ❌ Native clipboard bridge and frontend hardening
 
 ## 9. Browser Integration
 
 - ❌ Browser extension
 - ❌ Browser vault unlocking
-- ❌ Autofill usernames
-- ❌ Autofill passwords
-- ❌ Autofill payment cards
-- ❌ Autofill identities
-- ❌ Save new credentials
-- ❌ Update existing credentials
-- ❌ Password generator integration
-- ❌ TOTP autofill
-- ❌ Passkey integration
+- ❌ Username and password autofill
+- ❌ Payment-card and identity autofill
+- ❌ Save and update credentials
 - ❌ Domain matching and phishing protection
-- ❌ Extension-to-desktop secure communication
+- ❌ Secure extension-to-desktop communication
 
 ## 10. Sync and Sharing
 
-- ❌ Optional encrypted cloud sync
-- ❌ End-to-end encrypted synchronisation
-- ❌ Conflict resolution
-- ❌ Multi-device synchronisation
-- ❌ Secure sharing
-- ❌ Shared vaults
-- ❌ Shared folders
-- ❌ Secure Send-like sharing
-- ❌ Expiring shared links
-- ❌ Sharing access controls
-- ❌ Revocable sharing links
+- ❌ Optional end-to-end encrypted sync
+- ❌ Multi-device synchronisation and conflict resolution
+- ❌ Secure sharing and shared vaults
+- ❌ Shared folders and access controls
+- ❌ Expiring and revocable secure links
 
 ## 11. Backup and Migration
 
-- ❌ Encrypted backups
-- ❌ Automatic backups
-- ❌ Backup scheduling
-- ❌ Backup restoration
-- ❌ Bitwarden import
-- ❌ KeePass/KDBX import
-- ❌ CSV import
-- ❌ Bitwarden export
-- ❌ KeePass/KDBX export
-- ❌ CSV export
-- ❌ Migration validation
-- ❌ Backup integrity verification
+- ❌ Encrypted backups and restoration
+- ❌ Automatic backup scheduling
+- ❌ Bitwarden import/export
+- ❌ KeePass/KDBX import/export
+- ❌ CSV import/export
+- ❌ Migration and backup integrity validation
 
 ## 12. Secrets Manager
 
 - ❌ Developer secrets vault
-- ❌ API secret management
-- ❌ Environment-variable management
+- ❌ API and environment-variable management
 - ❌ Project-based secret organisation
-- ❌ Secret versioning
-- ❌ Secret rotation workflows
-- ❌ Secret sharing
-- ❌ Access permissions
-- ❌ CLI integration
-- ❌ Application/API integration
-- ❌ Audit history for secret access
+- ❌ Secret versioning and rotation
+- ❌ Secret sharing and access permissions
+- ❌ CLI and application/API integration
 
 ## 13. Admin Console and Small-Team Features
 
-- ❌ Small-team administration
 - ❌ Organisation creation
-- ❌ Member invitations
-- ❌ Member management
+- ❌ Member invitations and management
 - ❌ Shared organisation vaults
-- ❌ Group permissions
-- ❌ Role-based access control
+- ❌ Group permissions and role-based access control
 - ❌ Member access revocation
-- ❌ Organisation-level sharing controls
 - ❌ Basic team activity history
 
-**Excluded enterprise functionality:**
-- Enterprise SSO and SCIM provisioning
-- Enterprise policy administration
-- Enterprise compliance and audit administration
+**Excluded enterprise functionality:** enterprise SSO/SCIM, enterprise policy administration, and enterprise compliance/audit administration.
 
 ## 14. Developer Tools
 
 - ❌ Command-line interface
-- ❌ CLI authentication
-- ❌ CLI vault operations
+- ❌ CLI authentication and vault operations
 - ❌ SSH Agent integration
-- ❌ Developer API
-- ❌ SDK
-- ❌ Script integration
-- ❌ Environment-variable injection
+- ❌ Developer API and SDK
+- ❌ Script integration and environment-variable injection
 - ❌ CI/CD secrets integration
 
 ## 15. Desktop Application
 
 - ✅ Tauri 2 desktop foundation
 - ✅ TypeScript frontend
-- ✅ Basic navigation
-- ✅ Themes
-- ✅ Search
+- ✅ Basic navigation and category views
+- ✅ Dark and light appearance
+- ⚠️ Responsive list and detail layout
 - ❌ Complete settings interface
 - ❌ System-tray integration
-- ❌ Global keyboard shortcuts beyond current search shortcut
-- ❌ Native OS credential integration
-- ❌ Native notifications
-- ❌ Background operation
+- ❌ Native notifications and background operation
 - ❌ Application update system
-- ❌ Polished first-run onboarding
+- ❌ First-run onboarding
 
 ## 16. Platform Support
 
-- ❌ Complete Windows support
+- ⚠️ Windows development target
+- ❌ Complete Windows release validation
 - ❌ Complete Linux support
 - ❌ Android application
-- ❌ Cross-platform sync testing
-- ❌ Platform-specific biometric integration
-- ❌ Platform-specific secure storage integration
+- ❌ Cross-platform sync and secure-storage testing
 
 ## 17. Privacy and Security Hardening
 
-- ✅ Encrypted vault records
-- ✅ Fresh nonces for relevant encryption operations
-- ✅ Authenticated encryption
-- ✅ Password hashing for breach checks performed locally
-- ✅ Breach-check API receives only a partial hash prefix
-- ✅ Clipboard history encrypted at rest
+- ⚠️ Encrypted record storage is implemented; full threat-model validation remains outstanding
+- ⚠️ Clipboard copy uses the platform browser clipboard API and depends on platform permissions
 - ❌ Independent security audit
-- ❌ Formal threat model validation
-- ❌ Memory-dump resistance review
-- ❌ Secure deletion review
+- ❌ Formal threat model review
+- ❌ Memory-dump and secure-deletion review
 - ❌ Side-channel review
 - ❌ Dependency security auditing
 - ❌ Comprehensive penetration testing
 - ❌ Security incident response documentation
-- ❌ Production security review of all authentication flows
+- ❌ Production authentication-flow review
 
 ## 18. Testing and CI/CD
 
-- ✅ GitHub Actions validation workflow
-- ✅ Rust unit tests for several security-sensitive features
-- ✅ Clipboard storage tests
-- ✅ Password-health tests
-- ✅ Master-password-change tests
-- ❌ All Rust tests passing on current PR head
-- ❌ Frontend TypeScript build passing on current PR head
+- ⚠️ Validation workflow exists; current main branch has not been declared fully verified
+- ❌ Full Rust test suite verified
+- ❌ Frontend TypeScript build verified
 - ❌ Full CI passing
-- ❌ Complete integration tests
-- ❌ Browser-extension tests
-- ❌ Android tests
+- ❌ Integration and end-to-end tests
+- ❌ Browser-extension and Android tests
 - ❌ Cross-platform build verification
-- ❌ Automated release pipeline fully verified
+- ❌ Release pipeline verification
 
 ## 19. Documentation and Release
 
 - ✅ Product roadmap
-- ✅ Requirements documentation
-- ✅ Architecture documentation
-- ✅ Security settings documentation
-- ✅ Design system documentation
-- ✅ Clipboard security documentation
+- ❌ Requirements and architecture documentation review against current implementation
 - ❌ Complete user manual
 - ❌ Installation documentation for all platforms
 - ❌ Security whitepaper
@@ -292,8 +214,8 @@
 
 ## Development Status
 
-MasterKey has an implemented foundation covering encrypted vault storage, credential management, password health, TOTP generation, authentication protections, encrypted clipboard history, and secret visibility controls.
+The current main branch contains the initial local-vault application, typed item creation, category navigation, search, keyboard search controls, sorting, compact list display, and basic copy actions for non-secret item metadata.
 
-Further work is required across browser integration, synchronisation, sharing, backups, Secrets Manager, team administration, platform support, and security hardening.
+Major work remains in the areas of vault lifecycle and recovery, credential generation, password health, TOTP, encrypted clipboard management, browser integration, optional sync and sharing, backups, Secrets Manager, small-team administration, and independent security review.
 
-**A feature marked as done is not automatically production-ready.** Security-sensitive functionality must pass appropriate tests and reviews before being considered production-ready.
+**Do not store real credentials in this development build.**
