@@ -218,6 +218,15 @@
 
 ---
 
+## PR #5 Branch Additions (not yet merged into main)
+
+- ✅ Select visible vault items that have a username.
+- ✅ Select visible vault items that have a website URL.
+- ✅ Copy usernames from selected items as a newline-separated list.
+- ✅ Copy website URLs from selected items as a newline-separated list.
+
+These additions are on `feat/security-secrets-admin-human-ux`. They become part of `main` only after PR #5 is merged.
+
 ## Development Status
 
 The current main branch contains the initial local-vault application, typed item creation, category navigation, search, keyboard search controls, sorting, compact list display, and basic copy actions for non-secret item metadata.
