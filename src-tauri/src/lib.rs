@@ -16,12 +16,27 @@ pub fn run() {
             create_vault,
             unlock_vault,
             reauthenticate_vault,
+            generate_totp,
             lock_vault,
             is_unlocked,
             add_record,
             get_records,
             get_record,
-            delete_record
+            delete_record,
+            update_record,
+            change_master_password,
+            get_record_history,
+            restore_record_history,
+            get_password_health,
+            check_password_breaches,
+            save_clipboard_entry,
+            get_clipboard_history,
+            restore_clipboard_entry,
+            delete_clipboard_entry,
+            clear_clipboard_history,
+            get_trash_records,
+            restore_deleted_record,
+            permanently_delete_record
         ])
         .run(tauri::generate_context!())
         .expect("error while running MasterKey");

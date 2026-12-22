@@ -77,3 +77,14 @@ The initial engine is a development implementation, not an audited security prod
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+
+## Product areas
+
+MasterKey is being developed around three connected areas:
+
+- **Personal Vault** for passwords, passkeys, secure notes, cards, identities, and other private records.
+- **Secrets Manager** for API keys, tokens, environment variables, database credentials, certificates, and infrastructure secrets.
+- **Admin Console** for workspace members, roles, collections, access policies, devices, and activity review.
+
+These are planned capabilities, not a statement that every feature is available in the current development build. See [the product roadmap](docs/PRODUCT-ROADMAP.md), [security settings design](docs/SECURITY-SETTINGS.md), and [design system](docs/DESIGN-SYSTEM.md) for scope and implementation status.

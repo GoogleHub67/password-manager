@@ -152,3 +152,16 @@ Personal sharing and small-group collaboration remain in scope.
 - First usable release feature cut.
 
 This document describes intended scope, not implemented or audited functionality.
+
+
+## Scope amendment: Secrets Manager and Admin Console
+
+This amendment supersedes earlier exclusions of enterprise-style administration where they conflict with the expanded MasterKey product direction.
+
+MasterKey includes a Secrets Manager for developer and infrastructure secrets, and an Admin Console for individuals and small organizations. Planned administration includes workspace management, member invitations and removal, roles, collection permissions, shared vault administration, security policies, device/session review, access reviews, and activity/audit events.
+
+These features must be implemented with backend authorization and an explicit identity, synchronization, and key-distribution design. A frontend-only console or local role selector is not sufficient. Hosted enterprise identity provisioning, enterprise SSO/SCIM, compliance administration, and vendor-operated enterprise control planes are not assumed.
+
+All planned premium-style product capabilities should be available without premium feature gating where feasible. Optional hosting and infrastructure costs, if introduced, must be disclosed separately and must not make local vault use dependent on a subscription.
+
+Initial supported platforms remain Windows, Linux, and Android. macOS and iOS are not included in the initial platform commitment.

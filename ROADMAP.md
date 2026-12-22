@@ -1,0 +1,245 @@
+# MasterKey Development Roadmap
+
+**Legend**
+- ✅ Implemented in the current `main` branch.
+- ❌ Planned or not yet implemented.
+- ⚠️ Basic implementation exists; additional validation, platform testing, or security review remains.
+
+> Status describes code currently present in `main`, not production readiness. MasterKey is still a development project. Use sample data only and do not store real credentials until the application has undergone independent security review.
+
+## 1. Core Vault and Item Management
+
+- ✅ Local vault creation and master-password unlock
+- ✅ Rust backend and SQLite storage foundation
+- ✅ Encrypted record storage
+- ✅ Typed item creation and detail views
+- ✅ Edit existing vault items
+- ✅ Login, secure note, payment card, identity, bank account, and developer credential item types
+- ✅ Reveal and hide secret fields
+- ✅ Explicit copy controls for protected secret fields
+- ✅ Delete items using recoverable Trash
+- ✅ Restore items from Trash
+- ✅ Permanently delete trashed items and their stored history
+- ✅ Category navigation and counts
+- ✅ Search by title, username, website, and category
+- ✅ Clear search and keyboard shortcuts (Ctrl+K / Cmd+K, Escape)
+- ✅ Alphabetical, username, and website sorting in both directions
+- ✅ Filters for username and website presence
+- ✅ Expiry filters and expiry-date sorting
+- ✅ Tag filtering
+- ✅ Grid and list layouts
+- ✅ Compact and comfortable list density
+- ✅ Folders and folder navigation
+- ✅ Favorites
+- ✅ Multi-select browsing and selection counter
+- ✅ Select visible items and select visible items by username or website presence
+- ✅ Bulk favorite/unfavorite and move selected items to Trash
+- ✅ Copy selected item names, usernames, and website URLs as newline-separated lists
+- ❌ Multiple independent vaults
+- ❌ Custom item types and fields
+- ❌ Encrypted file attachments
+- ❌ Item duplication
+- ❌ Nested folder management and advanced collection permissions
+
+## 2. Password and Credential Generators
+
+- ✅ Cryptographically secure password generation using the browser cryptographic random source
+- ✅ Passphrase generation
+- ✅ Username generation
+- ✅ Password length and character-option controls
+- ❌ Saved generator profiles and presets
+- ❌ Generator history
+
+## 3. Authentication and Account Security
+
+- ✅ Master-password authentication
+- ✅ Vault lock and unlock
+- ✅ Master-password change with rewrapping of the existing vault key
+- ⚠️ Reauthentication for selected sensitive actions
+- ❌ Authentication retry throttling
+- ❌ Configurable automatic vault lock
+- ❌ MasterKey TOTP-based login verification and enrollment
+- ❌ PIN or platform biometric convenience unlock
+- ❌ Hardware security key support
+- ❌ Passkeys
+- ❌ Recovery key and emergency access
+- ❌ Device and session management
+- ❌ Remote session revocation
+
+## 4. TOTP and Two-Factor Codes
+
+- ✅ TOTP code generation from an authenticator secret
+- ✅ TOTP countdown display
+- ⚠️ TOTP generation is an authenticator feature, not MasterKey account authentication
+- ❌ TOTP provisioning and enrollment workflow
+- ❌ TOTP import and export
+- ❌ TOTP autofill
+- ❌ Hardware-backed protection for authenticator secrets
+
+## 5. Password Health
+
+- ✅ Local password-strength and reuse analysis
+- ✅ Password-health summary and issue navigation
+- ⚠️ Breached-password lookup using the Have I Been Pwned k-anonymity range approach
+- ❌ Password-age analysis
+- ❌ Security recommendations and guided remediation
+- ❌ Scheduled security audits
+
+## 6. History and Recovery
+
+- ✅ Encrypted item version-history storage and history viewing
+- ✅ Restore a previous item version
+- ✅ Recoverable deleted-item Trash
+- ✅ Restore items from Trash
+- ⚠️ Permanent deletion is implemented; storage-level secure erasure cannot be guaranteed on SSDs, snapshots, or backups
+- ❌ Configurable history retention
+- ❌ Vault-wide recovery workflow
+
+## 7. Clipboard Manager
+
+- ✅ Explicit copy controls for item names, usernames, website URLs, and protected secret fields
+- ✅ Encrypted clipboard-history storage in the Rust/SQLite layer
+- ✅ Metadata-only clipboard-history listing
+- ✅ Explicit restore/copy of a selected history entry
+- ⚠️ Clipboard history has bounded retention and entry count; user-configurable retention is not yet available
+- ❌ Conditional automatic clipboard clearing
+- ❌ Configurable clipboard auto-clear interval
+- ⚠️ Clipboard access uses platform clipboard APIs and temporarily exposes copied values to the operating system and frontend runtime
+
+## 8. Browser Integration
+
+- ❌ Browser extension
+- ❌ Browser vault unlocking
+- ❌ Username and password autofill
+- ❌ Payment-card and identity autofill
+- ❌ Save and update credentials
+- ❌ Domain matching and phishing protection
+- ❌ Secure extension-to-desktop communication
+
+## 9. Sync and Sharing
+
+- ❌ Optional end-to-end encrypted sync
+- ❌ Multi-device synchronisation and conflict resolution
+- ❌ Secure sharing and shared vaults
+- ❌ Shared folders and access controls
+- ❌ Expiring and revocable secure links
+
+## 10. Backup and Migration
+
+- ❌ Encrypted backups and restoration
+- ❌ Automatic backup scheduling
+- ❌ Bitwarden import/export
+- ❌ KeePass/KDBX import/export
+- ❌ CSV import/export
+- ❌ Migration and backup integrity validation
+
+## 11. Secrets Manager
+
+- ❌ Separate developer Secrets Manager workspace
+- ❌ Projects and environment-scoped secrets
+- ❌ API keys, tokens, and environment-variable management
+- ❌ Secret versioning, expiration, and rotation workflows
+- ❌ Fine-grained secret access permissions
+- ❌ CLI and application/API integration
+- ❌ Optional team sharing for secrets
+
+## 12. Admin Console and Small-Team Features
+
+- ❌ Workspace creation and settings
+- ❌ Member invitations and lifecycle management
+- ❌ Shared organisation vaults and collections
+- ❌ Group permissions and role-based access control
+- ❌ Member access revocation
+- ❌ Basic team activity history
+- ❌ Organization recovery and ownership transfer
+
+**Excluded enterprise functionality:** enterprise SSO/SCIM, enterprise policy administration, and enterprise compliance/audit administration.
+
+## 13. Developer Tools
+
+- ❌ Command-line interface
+- ❌ CLI authentication and vault operations
+- ❌ SSH Agent integration
+- ❌ Developer API and SDK
+- ❌ Script integration and environment-variable injection
+- ❌ CI/CD secrets integration
+
+## 14. Desktop Application and UX
+
+- ✅ Tauri 2 desktop foundation
+- ✅ TypeScript frontend
+- ✅ Basic navigation and category views
+- ✅ Dark and light appearance
+- ✅ Platform-native font stack and improved typography
+- ✅ Improved spacing, readable controls, and visible keyboard focus states
+- ✅ Clearer interface copy and typed-item form corrections
+- ⚠️ Responsive list and detail layout
+- ❌ Complete settings interface
+- ❌ System-tray integration
+- ❌ Native notifications and background operation
+- ❌ Application update system
+- ❌ First-run onboarding
+
+## 15. Platform Support
+
+- ⚠️ Windows development target
+- ❌ Complete Windows release validation
+- ❌ Complete Linux support
+- ❌ Android application
+- ❌ Cross-platform sync and secure-storage testing
+
+## 16. Privacy and Security Hardening
+
+- ⚠️ Encrypted record and clipboard-history storage are implemented; full threat-model validation remains outstanding
+- ⚠️ Secret copy operations use the platform clipboard and cannot protect clipboard contents from other permitted processes
+- ⚠️ Breach checking uses a k-anonymity lookup; SHA-1 is used only for compatibility with that service, never for vault encryption
+- ❌ Independent security audit
+- ❌ Formal threat-model review
+- ❌ Memory-dump and secure-deletion review
+- ❌ Side-channel review
+- ❌ Dependency security auditing
+- ❌ Comprehensive penetration testing
+- ❌ Security incident response documentation
+- ❌ Production authentication-flow review
+
+## 17. Testing and CI/CD
+
+- ⚠️ Validation workflow exists; the full project has not yet been declared release-verified
+- ❌ Full Rust test suite verified
+- ❌ Frontend TypeScript build verified
+- ❌ Full CI passing
+- ❌ Integration and end-to-end tests
+- ❌ Browser-extension and Android tests
+- ❌ Cross-platform build verification
+- ❌ Release pipeline verification
+
+## 18. Documentation and Release
+
+- ✅ Product roadmap
+- ✅ Product scope and requirements documentation
+- ✅ Architecture documentation
+- ✅ Security settings design
+- ✅ Clipboard security design
+- ✅ Human-centered design system
+- ❌ Requirements and architecture review against every current implementation detail
+- ❌ Complete user manual
+- ❌ Installation documentation for all platforms
+- ❌ Security whitepaper
+- ❌ Backup and recovery guide
+- ❌ Privacy policy
+- ❌ Final release checklist
+- ❌ Production release
+
+---
+
+## PR #5 Integration
+
+PR #5 has been merged into `main`. Its typed-item corrections, human-centered UX and typography updates, design and security documentation, product-scope expansion, and branch additions for selecting/copying usernames and website URLs are now part of the main branch.
+
+## Development Status
+
+The current main branch contains a local encrypted vault with typed records, item editing, sorting and filtering, folders, favorites, multi-select and bulk actions, encrypted item history, recoverable Trash, password and passphrase generators, TOTP generation, password-health checks, encrypted clipboard history, and the PR #5 UX/documentation updates.
+
+The major remaining product areas are browser integration, configurable security settings, backup and migration, optional sync and sharing, the separate Secrets Manager, small-team Admin Console, platform completion, and independent security review.
+
+**Do not store real credentials in this development build.**
