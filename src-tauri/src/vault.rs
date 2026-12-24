@@ -743,9 +743,6 @@ mod tests {
         let path = directory.path().join("vault.sqlite3");
         let key = create(&path, "another sufficiently long passphrase").unwrap();
         add_record(
-            &path, &key, "DistinctiveTitle".into(), "distinctive-user".into(),
-            "distinctive-secret".into(), "example.test".into(), "Login".into(), serde_json::json!({}),
-        ).unwrap();
             &path,
             &key,
             "DistinctiveTitle".into(),
