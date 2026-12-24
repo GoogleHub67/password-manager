@@ -1,11 +1,11 @@
 mod commands;
 mod vault;
 
-use commands::{
-    add_record, delete_record, get_record, get_records, is_unlocked, lock_vault, unlock_vault,
-    vault_exists, create_vault, reauthenticate_vault,
-};
 use commands::VaultSession;
+use commands::{
+    add_record, create_vault, delete_record, get_record, get_records, is_unlocked, lock_vault,
+    reauthenticate_vault, unlock_vault, vault_exists,
+};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
