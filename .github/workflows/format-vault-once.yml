@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/format-vault-once.yml"
+      - ".format-trigger"
 
 permissions:
   contents: write
