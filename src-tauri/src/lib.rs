@@ -1,13 +1,15 @@
 mod commands;
 mod vault;
 
-use commands::{
-    add_record, delete_record, get_record, get_records, is_unlocked, lock_vault, unlock_vault, update_record, change_master_password,
-    vault_exists, create_vault, reauthenticate_vault, generate_totp, get_record_history, restore_record_history, get_password_health, check_password_breaches,
-    save_clipboard_entry, get_clipboard_history, restore_clipboard_entry, delete_clipboard_entry, clear_clipboard_history,
-    get_trash_records, restore_deleted_record, permanently_delete_record,
-};
 use commands::VaultSession;
+use commands::{
+    add_record, change_master_password, check_password_breaches, clear_clipboard_history,
+    create_vault, delete_clipboard_entry, delete_record, generate_totp, get_clipboard_history,
+    get_password_health, get_record, get_record_history, get_records, get_trash_records,
+    is_unlocked, lock_vault, permanently_delete_record, reauthenticate_vault,
+    restore_clipboard_entry, restore_deleted_record, restore_record_history, save_clipboard_entry,
+    unlock_vault, update_record, vault_exists,
+};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
