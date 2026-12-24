@@ -1334,7 +1334,7 @@ mod tests {
         let hashes = password_hashes(&path, &key).unwrap();
         assert_eq!(hashes.len(), 1);
         assert_eq!(hashes[0].0.id, saved.id);
-        assert_eq!(hashes[0].1.as_str(), "5BAA6");
+        assert_eq!(hashes[0].1.as_str(), "5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8");
         assert!(!hashes[0].1.contains("password"));
     }
 }
