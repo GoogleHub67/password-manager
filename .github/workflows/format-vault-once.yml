@@ -24,17 +24,42 @@ jobs:
           git checkout --detach FETCH_HEAD
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-      - name: Set up stable Rust
-        uses: dtolnay/rust-toolchain@stable
+      - name: Repair duplicated vault test arguments
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("src-tauri/src/vault.rs")
+          source = path.read_text()
+          old = '''        let saved = add_record(
+                      &path, &key, "Test account".into(), "test-user".into(),
+                      "not-a-real-password".into(), "example.test".into(), "Login".into(), serde_json::json!({}),
+                      "not-a-real-password".into(), "example.test".into(), "Login".into(),
+                      serde_json::json!({"tags":["personal","important"],"expiresAt":"2027-03-15","folder":"Personal/Finance/Banking"}),
+                  ).unwrap();'''
+          new = '''        let saved = add_record(
+                      &path,
+                      &key,
+                      "Test account".into(),
+                      "test-user".into(),
+                      "not-a-real-password".into(),
+                      "example.test".into(),
+                      "Login".into(),
+                      serde_json::json!({"tags":["personal","important"],"expiresAt":"2027-03-15","folder":"Personal/Finance/Banking"}),
+                  )
+                  .unwrap();'''
+          if old not in source:
+              raise SystemExit("Expected duplicated vault_round_trip arguments were not found; refusing to modify the file.")
+          path.write_text(source.replace(old, new, 1))
+          PY
       - name: Format Rust crate
         run: cargo fmt --manifest-path src-tauri/Cargo.toml
-      - name: Commit formatting repair
+      - name: Commit Rust test repair
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if ! git diff --quiet -- src-tauri/src; then
             git add src-tauri/src
-            git commit -m "style: format Rust source files"
+            git commit -m "fix: repair vault round-trip test arguments"
             AUTH="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
             git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:refs/heads/main
           fi
