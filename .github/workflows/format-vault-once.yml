@@ -1,0 +1,40 @@
+name: One-time Rust formatting repair
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".format-trigger"
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out SHA-256 repository
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          AUTH="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" fetch --no-tags --depth=1 origin refs/heads/main
+          git checkout --detach FETCH_HEAD
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Format Rust crate
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml
+      - name: Commit formatting repair
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! git diff --quiet -- src-tauri/src; then
+            git add src-tauri/src
+            git commit -m "style: format Rust source files"
+            AUTH="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+            git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:refs/heads/main
+          fi
