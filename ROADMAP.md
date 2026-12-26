@@ -25,6 +25,7 @@
 - ✅ Category navigation and counts
 - ✅ Search by title, username, website, and category
 - ✅ Clear search and keyboard shortcuts (Ctrl+K / Cmd+K, Escape)
+- ✅ In-app keyboard shortcut reference (press `?` or use the top-bar Shortcuts control)
 - ✅ Alphabetical, username, and website sorting in both directions
 - ✅ Filters for username and website presence
 - ✅ Expiry filters and expiry-date sorting
