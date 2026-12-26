@@ -480,6 +480,29 @@ pub async fn check_password_breaches(
     Ok(vault::PasswordBreachReport { checked, exposed })
 }
 
+
+#[tauri::command]
+pub fn get_clipboard_history_settings(
+    session: State<'_, VaultSession>,
+) -> Result<vault::ClipboardHistorySettings, String> {
+    let guard = session.unlocked.lock()
+        .map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::get_clipboard_history_settings(&unlocked.database_path)
+}
+
+#[tauri::command]
+pub fn set_clipboard_history_settings(
+    session: State<'_, VaultSession>,
+    retention_days: i64,
+    max_entries: i64,
+) -> Result<vault::ClipboardHistorySettings, String> {
+    let guard = session.unlocked.lock()
+        .map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::set_clipboard_history_settings(&unlocked.database_path, retention_days, max_entries)
+}
+
 #[tauri::command]
 pub fn save_clipboard_entry(
     session: State<'_, VaultSession>,
