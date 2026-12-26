@@ -170,3 +170,7 @@ h1, h2, h3, .brand strong { font-family: Inter, "Segoe UI Variable", "Segoe UI",
 
 /* User-defined vault item fields */
 .custom-fields-editor{display:grid;gap:10px;margin:16px 0;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--panel-soft)}.custom-fields-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}.custom-fields-heading>div{display:grid;gap:3px}.custom-fields-heading strong{font-size:13px}.custom-fields-heading small{font-size:11px;color:var(--muted)}.custom-fields-heading>span{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}.custom-field-add{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:7px}.custom-field-add input,.custom-field-add select{min-width:0}.custom-field-row{display:flex;align-items:flex-end;gap:10px}.custom-field-row .form-field{flex:1;min-width:0}.custom-field-row>.text-action{margin-bottom:12px;white-space:nowrap}@media(max-width:520px){.custom-field-add{grid-template-columns:1fr 1fr}.custom-field-add input{grid-column:1/-1}.custom-field-row{align-items:flex-start}}
+
+
+/* Portable generator profile controls */
+.generator-profile-tools{display:flex;flex-wrap:wrap;gap:8px;width:100%;margin:2px 0 8px}.generator-profile-tools .button{min-height:32px;padding:6px 10px;font-size:11px}
