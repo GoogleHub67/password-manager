@@ -101,7 +101,7 @@
 - ✅ Encrypted clipboard-history storage in the Rust/SQLite layer
 - ✅ Metadata-only clipboard-history listing
 - ✅ Explicit restore/copy of a selected history entry
-- ⚠️ Clipboard history has bounded retention and entry count; user-configurable retention is not yet available
+- ✅ User-configurable encrypted clipboard-history retention (1, 3, 7, 14, 30, or 90 days) and maximum entry count (10, 25, 50, 100, or 200), enforced and pruned in Rust storage
 - ❌ Conditional automatic clipboard clearing
 - ❌ Configurable clipboard auto-clear interval
 - ⚠️ Clipboard access uses platform clipboard APIs and temporarily exposes copied values to the operating system and frontend runtime
@@ -239,7 +239,7 @@ PR #5 has been merged into `main`. Its typed-item corrections, human-centered UX
 
 ## Development Status
 
-This working branch contains the current main implementation plus persistent device-local security/appearance preferences, saved password/passphrase generator profiles, and authenticated encrypted backup/restore. Same-vault snapshot restoration preserves the current master-password wrapper and validates the backup before replacing the database; standalone disaster recovery from a backup file without the original database is not implemented yet. The vault remains local-first; these preference/profile records are not vault secrets and do not contain generated passwords.
+This working branch contains the current main implementation plus persistent device-local security/appearance preferences, saved password/passphrase generator profiles, authenticated encrypted same-vault snapshots, and configurable clipboard-history retention. Same-vault snapshot restoration preserves the current master-password wrapper and validates the backup before replacing the database; standalone disaster recovery from a backup file without the original database is not implemented yet. The vault remains local-first; these preference/profile records are not vault secrets and do not contain generated passwords.
 
 The major remaining product areas are browser integration, encrypted backup and migration, optional sync and sharing, the separate Secrets Manager, small-team Admin Console, platform completion, and independent security review. The settings interface still needs expansion beyond the current security controls.
 
