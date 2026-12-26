@@ -8,6 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use std::path::Path;
+use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, Zeroizing};
 
 const FORMAT_VERSION: i64 = 1;
@@ -143,7 +144,16 @@ fn connect(path: &Path) -> Result<Connection, String> {
             max_entries INTEGER NOT NULL DEFAULT 50
          );
          INSERT OR IGNORE INTO clipboard_history_settings (id, retention_days, max_entries)
-         VALUES (1, 7, 50);"
+         VALUES (1, 7, 50);
+         CREATE TABLE IF NOT EXISTS encrypted_generator_history (
+            generator_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at INTEGER NOT NULL,
+            mode TEXT NOT NULL CHECK (mode IN ('password','passphrase')),
+            nonce BLOB NOT NULL,
+            ciphertext BLOB NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS idx_generator_history_created
+         ON encrypted_generator_history(created_at DESC, generator_id DESC);"
     ).map_err(|_| "Could not initialize encrypted item history".to_string())?;
     Ok(connection)
 }
@@ -417,10 +427,21 @@ pub struct PasswordHealthItem {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PasswordHealthRecommendation {
+    pub id: String,
+    pub title: String,
+    pub issue: String,
+    pub priority: String,
+    pub advice: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PasswordHealthReport {
     pub checked: usize,
     pub weak: Vec<PasswordHealthItem>,
     pub reused: Vec<PasswordHealthItem>,
+    pub recommendations: Vec<PasswordHealthRecommendation>,
 }
 
 /// Audits passwords locally. Secret values never leave this function.
@@ -541,11 +562,22 @@ pub fn password_health(path: &Path, key: &[u8; KEY_LEN]) -> Result<PasswordHealt
         .filter(|(item, _)| reused_ids.contains(&item.id))
         .map(|(item, _)| item.clone())
         .collect();
-    Ok(PasswordHealthReport {
-        checked,
-        weak,
-        reused,
-    })
+    let mut recommendations = Vec::new();
+    for item in &weak {
+        recommendations.push(PasswordHealthRecommendation {
+            id: item.id.clone(), title: item.title.clone(), issue: "Short password".into(),
+            priority: "High".into(),
+            advice: "Replace it with a unique password generated at 16 characters or longer.".into(),
+        });
+    }
+    for item in &reused {
+        recommendations.push(PasswordHealthRecommendation {
+            id: item.id.clone(), title: item.title.clone(), issue: "Reused password".into(),
+            priority: "High".into(),
+            advice: "Create a different password for this account. Change it anywhere else the same password was used.".into(),
+        });
+    }
+    Ok(PasswordHealthReport { checked, weak, reused, recommendations })
 }
 
 pub fn get_record(
@@ -1093,6 +1125,70 @@ pub fn clear_clipboard_history(path: &Path) -> Result<(), String> {
 }
 
 
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeneratorHistoryEntry { pub id: i64, pub created_at: i64, pub mode: String }
+
+fn generator_aad(id: i64) -> Vec<u8> {
+    format!("MasterKey encrypted generator history v1:{id}").into_bytes()
+}
+
+pub fn add_generator_history(path: &Path, key: &[u8; KEY_LEN], mode: &str, value: &str) -> Result<GeneratorHistoryEntry, String> {
+    if !["password", "passphrase"].contains(&mode) { return Err("Unsupported generator history type".into()); }
+    if value.is_empty() || value.len() > 4096 { return Err("Generated values must be between 1 byte and 4 KiB".into()); }
+    let plaintext = Zeroizing::new(value.as_bytes().to_vec());
+    let mut nonce = [0u8; NONCE_LEN];
+    OsRng.try_fill_bytes(&mut nonce).map_err(|_| "Secure random generation failed".to_string())?;
+    let created_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| "System clock is invalid".to_string())?.as_secs() as i64;
+    let mut connection = connect(path)?;
+    let transaction = connection.transaction().map_err(|_| "Could not begin generator history update".to_string())?;
+    transaction.execute("INSERT INTO encrypted_generator_history (created_at, mode, nonce, ciphertext) VALUES (?1, ?2, ?3, X'')",
+        params![created_at, mode, nonce.as_slice()]).map_err(|_| "Could not create generator history entry".to_string())?;
+    let id = transaction.last_insert_rowid();
+    let ciphertext = encrypt(key, &nonce, &plaintext, &generator_aad(id))?;
+    transaction.execute("UPDATE encrypted_generator_history SET ciphertext=?1 WHERE generator_id=?2",
+        params![ciphertext, id]).map_err(|_| "Could not encrypt generated value".to_string())?;
+    transaction.execute("DELETE FROM encrypted_generator_history WHERE generator_id IN (
+        SELECT generator_id FROM encrypted_generator_history ORDER BY created_at DESC, generator_id DESC LIMIT -1 OFFSET 20)", [])
+        .map_err(|_| "Could not prune generator history".to_string())?;
+    transaction.commit().map_err(|_| "Could not save generator history".to_string())?;
+    Ok(GeneratorHistoryEntry { id, created_at, mode: mode.to_string() })
+}
+
+pub fn get_generator_history(path: &Path) -> Result<Vec<GeneratorHistoryEntry>, String> {
+    let connection = connect(path)?;
+    let mut statement = connection.prepare("SELECT generator_id, created_at, mode FROM encrypted_generator_history ORDER BY created_at DESC, generator_id DESC LIMIT 20")
+        .map_err(|_| "Could not read generator history".to_string())?;
+    let rows = statement.query_map([], |row| Ok(GeneratorHistoryEntry { id: row.get(0)?, created_at: row.get(1)?, mode: row.get(2)? }))
+        .map_err(|_| "Could not read generator history".to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|_| "A generator history entry could not be read".to_string())
+}
+
+pub fn get_generator_history_value(path: &Path, key: &[u8; KEY_LEN], id: i64) -> Result<Zeroizing<String>, String> {
+    let connection = connect(path)?;
+    let (nonce, ciphertext): (Vec<u8>, Vec<u8>) = connection.query_row("SELECT nonce, ciphertext FROM encrypted_generator_history WHERE generator_id=?1",
+        [id], |row| Ok((row.get(0)?, row.get(1)?))).map_err(|_| "Generator history entry was not found".to_string())?;
+    let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &generator_aad(id))?);
+    let value = String::from_utf8(plaintext.to_vec()).map_err(|_| "Generated value is not valid text".to_string())?;
+    Ok(Zeroizing::new(value))
+}
+
+pub fn delete_generator_history(path: &Path, id: i64) -> Result<(), String> {
+    let connection = connect(path)?;
+    let changed = connection.execute("DELETE FROM encrypted_generator_history WHERE generator_id=?1", [id])
+        .map_err(|_| "Could not delete generator history entry".to_string())?;
+    if changed == 0 { return Err("Generator history entry was not found".into()); }
+    Ok(())
+}
+
+pub fn clear_generator_history(path: &Path) -> Result<(), String> {
+    let connection = connect(path)?;
+    connection.execute("DELETE FROM encrypted_generator_history", []).map_err(|_| "Could not clear generator history".to_string())?;
+    Ok(())
+}
+
 const BACKUP_MAGIC: &[u8; 8] = b"MKBACKUP";
 const BACKUP_VERSION: u8 = 1;
 const BACKUP_IDENTITY_AAD: &[u8] = b"MasterKey backup identity v1";
@@ -1315,6 +1411,62 @@ pub fn restore_encrypted_backup(
     } else if previous.exists() {
         let _ = std::fs::remove_file(&previous);
     }
+    result
+}
+
+
+const RECOVERY_MAGIC: &[u8; 8] = b"MKRECOV1";
+const RECOVERY_VERSION: u8 = 1;
+const RECOVERY_AAD: &[u8] = b"MasterKey standalone recovery backup v1";
+const RECOVERY_HEADER_LEN: usize = 8 + 1 + SALT_LEN + NONCE_LEN;
+const RECOVERY_MAX_BYTES: usize = BACKUP_MAX_BYTES + RECOVERY_HEADER_LEN + 16;
+
+pub fn export_standalone_backup(path: &Path, key: &[u8; KEY_LEN], master_password: &str) -> Result<Vec<u8>, String> {
+    let verified = Zeroizing::new(unlock(path, master_password)?);
+    if !bool::from(verified.ct_eq(key)) { return Err("The supplied master password does not unlock this vault".into()); }
+    let connection = connect(path)?;
+    connection.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").map_err(|_| "Could not prepare the vault for recovery backup".to_string())?;
+    drop(connection);
+    let database = Zeroizing::new(std::fs::read(path).map_err(|_| "Could not read the vault database for recovery backup".to_string())?);
+    if database.is_empty() || database.len() > BACKUP_MAX_BYTES { return Err("The vault is empty or exceeds the 128 MiB backup limit".into()); }
+    let mut salt = [0u8; SALT_LEN]; let mut nonce = [0u8; NONCE_LEN];
+    OsRng.try_fill_bytes(&mut salt).map_err(|_| "Secure random generation failed".to_string())?;
+    OsRng.try_fill_bytes(&mut nonce).map_err(|_| "Secure random generation failed".to_string())?;
+    let recovery_key = Zeroizing::new(derive_wrapping_key(master_password, &salt)?);
+    let ciphertext = encrypt(&recovery_key, &nonce, &database, RECOVERY_AAD)?;
+    let mut output = Vec::with_capacity(RECOVERY_HEADER_LEN + ciphertext.len());
+    output.extend_from_slice(RECOVERY_MAGIC); output.push(RECOVERY_VERSION); output.extend_from_slice(&salt); output.extend_from_slice(&nonce); output.extend_from_slice(&ciphertext);
+    Ok(output)
+}
+
+pub fn restore_standalone_backup(path: &Path, master_password: &str, backup: &[u8]) -> Result<[u8; KEY_LEN], String> {
+    if backup.len() < RECOVERY_HEADER_LEN + 16 || backup.len() > RECOVERY_MAX_BYTES { return Err("The selected file is not a valid standalone MasterKey recovery backup".into()); }
+    if &backup[..8] != RECOVERY_MAGIC || backup[8] != RECOVERY_VERSION { return Err("The standalone recovery backup format is unsupported or invalid".into()); }
+    if path.exists() { return Err("A vault already exists on this device. Preserve it separately before restoring to avoid overwriting it.".into()); }
+    let salt = &backup[9..9 + SALT_LEN]; let nonce_start = 9 + SALT_LEN; let nonce_end = nonce_start + NONCE_LEN;
+    let recovery_key = Zeroizing::new(derive_wrapping_key(master_password, salt)?);
+    let database = Zeroizing::new(decrypt(&recovery_key, &backup[nonce_start..nonce_end], &backup[nonce_end..], RECOVERY_AAD)
+        .map_err(|_| "The master password is incorrect or the recovery backup is damaged".to_string())?);
+    if database.is_empty() || database.len() > BACKUP_MAX_BYTES { return Err("The recovery database exceeds the supported size".into()); }
+    let parent = path.parent().ok_or_else(|| "The vault database path is invalid".to_string())?;
+    let temporary = parent.join(format!(".masterkey-recovery-{}.tmp", uuid::Uuid::new_v4()));
+    let result = (|| {
+        {
+            use std::io::Write;
+            let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temporary)
+                .map_err(|_| "Could not prepare a temporary recovery file".to_string())?;
+            #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; file.set_permissions(std::fs::Permissions::from_mode(0o600)).map_err(|_| "Could not restrict recovery file permissions".to_string())?; }
+            file.write_all(&database).map_err(|_| "Could not write authenticated recovery data".to_string())?;
+            file.sync_all().map_err(|_| "Could not flush recovered vault data".to_string())?;
+        }
+        let restored_key = Zeroizing::new(unlock(&temporary, master_password)
+            .map_err(|_| "The recovery file does not match this master password or is not a valid vault".to_string())?);
+        validate_backup_database(&temporary, &restored_key)?;
+        if path.exists() { return Err("A vault appeared at the restore destination. Nothing was overwritten.".into()); }
+        std::fs::rename(&temporary, path).map_err(|_| "Could not install the recovered vault. The recovery file was preserved.".to_string())?;
+        Ok(*restored_key)
+    })();
+    if temporary.exists() { let _ = std::fs::remove_file(&temporary); }
     result
 }
 
