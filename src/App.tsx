@@ -202,7 +202,21 @@ export default function App() {
   async function save(e:FormEvent){e.preventDefault();setBusy(true);setError("");try{const extraFields:Record<string,unknown>=Object.fromEntries(Object.entries(values).filter(([k])=>!["username","password","website"].includes(k)));extraFields.tags=(values.tags??"").split(",").map(tag=>tag.trim()).filter(Boolean).filter((tag,index,all)=>all.findIndex(item=>item.toLowerCase()===tag.toLowerCase())===index).slice(0,20);if(!values.expiresAt)delete extraFields.expiresAt;const payload={title,username:values.username??values.email??"",password:values.password??"",website:values.website??values.baseUrl??"",category:kind,extraFields};const updatedId=editingId;if(updatedId)await invoke("update_record",{recordId:updatedId,...payload});else await invoke("add_record",payload);reset();await refresh();if(updatedId)await loadRecord(updatedId);}catch(e){setError(String(e));}finally{setBusy(false);}}
   async function checkBreachedPasswords(){setBreachBusy(true);setBreachError("");setBreachReport(null);try{setBreachReport(await invoke<PasswordBreachReport>("check_password_breaches"));}catch(e){setBreachError(String(e));}finally{setBreachBusy(false);}}
   async function openPasswordHealth(){setHealthBusy(true);setError("");try{setPasswordHealth(await invoke<PasswordHealthReport>("get_password_health"));setShowPasswordHealth(true);}catch(e){setError(String(e));}finally{setHealthBusy(false);}}
-NaN;
+  async function exportVaultBackup(){
+    setBackupBusy(true);setBackupMessage("");
+    try {
+      const bytes=await invoke<number[]>("export_vault_backup");
+      const blob=new Blob([new Uint8Array(bytes)],{type:"application/octet-stream"});
+      const url=URL.createObjectURL(blob);
+      const anchor=document.createElement("a");
+      anchor.href=url;
+      anchor.download="masterkey-backup-"+new Date().toISOString().replace(/[:.]/g,"-")+".mkbackup";
+      document.body.appendChild(anchor);anchor.click();anchor.remove();
+      URL.revokeObjectURL(url);
+      setBackupMessage("Encrypted backup exported. Keep the file somewhere safe.");
+    } catch(e) { setBackupMessage(String(e)); }
+    finally { setBackupBusy(false); }
+  }
       document.body.appendChild(anchor);anchor.click();anchor.remove();
       URL.revokeObjectURL(url);
       setBackupMessage("Encrypted backup exported. Keep the file somewhere safe.");
