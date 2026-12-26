@@ -133,7 +133,8 @@
 - ❌ Automatic backup scheduling
 - ⚠️ Import plaintext Bitwarden JSON exports and common CSV login exports into the encrypted vault; source files are not retained by the app
 - ❌ KeePass/KDBX import/export
-- ❌ Export to Bitwarden JSON or CSV
+- ⚠️ Plaintext CSV export of active records, including standard and custom fields; explicit confirmation, formula-injection mitigation, and warning that the file is unencrypted
+- ❌ Bitwarden JSON export
 - ⚠️ Backup authentication, vault-identity checks, SQLite integrity checks, and encrypted-record/history/clipboard validation are implemented; import formats and migration validation remain planned
 
 ## 11. Secrets Manager

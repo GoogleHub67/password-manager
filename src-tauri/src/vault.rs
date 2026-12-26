@@ -394,6 +394,47 @@ pub fn add_record(
     })
 }
 
+
+/// Exports active vault records as CSV. The returned document is plaintext.
+pub fn export_records_csv(path: &Path, key: &[u8; KEY_LEN]) -> Result<String, String> {
+    let connection = connect(path)?;
+    let mut statement = connection.prepare(
+        "SELECT r.record_id,r.nonce,r.ciphertext FROM encrypted_records r LEFT JOIN deleted_records d ON d.record_id=r.record_id WHERE d.record_id IS NULL ORDER BY r.rowid DESC"
+    ).map_err(|_| "Could not read vault records for export".to_string())?;
+    let rows = statement.query_map([], |row| Ok((
+        row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?, row.get::<_, Vec<u8>>(2)?,
+    ))).map_err(|_| "Could not read vault records for export".to_string())?;
+    let mut csv = String::from("id,title,username,password,website,category,favorite,tags_json,expires_at,folder,extra_fields_json\r\n");
+    for row in rows {
+        let (id, nonce, ciphertext) = row.map_err(|_| "A vault record could not be read".to_string())?;
+        let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &record_aad(&id))?);
+        let envelope: VaultEnvelope = serde_json::from_slice(&plaintext)
+            .map_err(|_| "An encrypted vault record has an invalid format".to_string())?;
+        if envelope.version != 1 || envelope.record.id != id {
+            return Err("An encrypted vault record failed integrity checks".into());
+        }
+        let record = envelope.record;
+        let tags = serde_json::to_string(&record.tags).map_err(|_| "Could not encode item tags".to_string())?;
+        let extra = serde_json::to_string(&record.extra_fields).map_err(|_| "Could not encode item fields".to_string())?;
+        let fields = [
+            record.id.as_str(), record.title.as_str(), record.username.as_str(), record.password.as_str(),
+            record.website.as_str(), record.category.as_str(), if record.favorite { "true" } else { "false" },
+            tags.as_str(), record.expires_at.as_deref().unwrap_or(""), record.folder.as_str(), extra.as_str(),
+        ];
+        for (index, field) in fields.iter().enumerate() {
+            if index > 0 { csv.push(','); }
+            if matches!(field.trim_start().chars().next(), Some('=' | '+' | '-' | '@' | '\t' | '\r')) { csv.push('\''); }
+            csv.push('"');
+            for ch in field.chars() {
+                if ch == '"' { csv.push_str("\"\""); } else { csv.push(ch); }
+            }
+            csv.push('"');
+        }
+        csv.push_str("\r\n");
+    }
+    Ok(csv)
+}
+
 pub fn get_records(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<VaultRecordSummary>, String> {
     let connection = connect(path)?;
     let mut statement = connection.prepare(

@@ -279,6 +279,13 @@ pub fn add_record(
 }
 
 #[tauri::command]
+pub fn export_vault_csv(session: State<'_, VaultSession>) -> Result<String, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::export_records_csv(&unlocked.database_path, &unlocked.key)
+}
+
+#[tauri::command]
 pub fn get_records(session: State<'_, VaultSession>) -> Result<Vec<VaultRecordSummary>, String> {
     let guard = session
         .unlocked
