@@ -1035,7 +1035,7 @@ const BACKUP_IDENTITY_AAD: &[u8] = b"MasterKey backup identity v1";
 const BACKUP_IDENTITY: &[u8] = b"MasterKey vault identity confirmation v1";
 const BACKUP_DATA_AAD: &[u8] = b"MasterKey encrypted backup v1";
 const BACKUP_MAX_BYTES: usize = 128 * 1024 * 1024;
-const BACKUP_HEADER_LEN: usize = 8 + 1 + NONCE_LEN + 42 + NONCE_LEN;
+const BACKUP_HEADER_LEN: usize = 8 + 1 + NONCE_LEN + BACKUP_IDENTITY.len() + 16 + NONCE_LEN;
 
 pub fn export_encrypted_backup(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<u8>, String> {
     let connection = connect(path)?;
@@ -1148,7 +1148,7 @@ pub fn restore_encrypted_backup(
 
     let identity_nonce = &backup[9..9 + NONCE_LEN];
     let identity_start = 9 + NONCE_LEN;
-    let identity_end = identity_start + 42;
+    let identity_end = identity_start + BACKUP_IDENTITY.len() + 16;
     let data_nonce_start = identity_end;
     let data_nonce_end = data_nonce_start + NONCE_LEN;
     let identity = Zeroizing::new(decrypt(
