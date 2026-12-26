@@ -104,8 +104,8 @@
 - ✅ Metadata-only clipboard-history listing
 - ✅ Explicit restore/copy of a selected history entry
 - ✅ User-configurable encrypted clipboard-history retention (1, 3, 7, 14, 30, or 90 days) and maximum entry count (10, 25, 50, 100, or 200), enforced and pruned in Rust storage
-- ❌ Conditional automatic clipboard clearing
-- ❌ Configurable clipboard auto-clear interval
+- ⚠️ Configurable automatic clipboard clearing for MasterKey copy actions (15/30/60/120 seconds or disabled); clears only if the clipboard still contains the exact copied value and read permission is available
+- ✅ Configurable clipboard auto-clear interval persisted as a device-local preference
 - ⚠️ Clipboard access uses platform clipboard APIs and temporarily exposes copied values to the operating system and frontend runtime
 
 ## 8. Browser Integration
@@ -243,7 +243,7 @@ PR #5 has been merged into `main`. Its typed-item corrections, human-centered UX
 
 ## Development Status
 
-This working branch contains persistent device-local security/appearance preferences, saved generator profiles, encrypted generator history, user-defined encrypted item fields, configurable item-history and clipboard-history retention, bulk Trash restore/empty operations, guided password-health recommendations, plaintext Bitwarden JSON and common CSV import, and confirmed plaintext CSV export of active vault records. It also includes authenticated encrypted same-vault snapshots and standalone password-encrypted recovery files. Standalone recovery requires the original master password and restores only when no vault database exists at the destination. CSV exports are unencrypted and should be treated as sensitive migration files, not backups. The vault remains local-first; generator profiles store configuration only, never generated passwords.
+This working branch contains persistent device-local security/appearance preferences, saved generator profiles, encrypted generator history, user-defined encrypted item fields, configurable item-history and clipboard-history retention, configurable clipboard auto-clear for MasterKey copy actions, bulk Trash restore/empty operations, guided password-health recommendations, plaintext Bitwarden JSON and common CSV import, and confirmed plaintext CSV export of active vault records. It also includes authenticated encrypted same-vault snapshots and standalone password-encrypted recovery files. Standalone recovery requires the original master password and restores only when no vault database exists at the destination. CSV exports are unencrypted and should be treated as sensitive migration files, not backups. The vault remains local-first; generator profiles store configuration only, never generated passwords.
 
 The major remaining product areas are KDBX import/export, a dedicated Secrets Manager workspace and rotation workflows, browser save/update prompts and broader autofill, optional sync and sharing, small-team Admin Console, platform completion, and independent security review. The settings interface still needs expansion beyond the current security controls.
 
