@@ -50,7 +50,7 @@
 - ✅ Passphrase generation
 - ✅ Username generation
 - ✅ Password length and independent uppercase, lowercase, number, and symbol character-set controls; generated passwords include at least one character from every selected set
-- ✅ Saved generator profiles and presets (up to 20 device-local password/passphrase configurations, including character-set selections; profiles can be applied, duplicated, renamed, and deleted; older profiles remain compatible)
+- ✅ Saved generator profiles and presets (up to 20 device-local password/passphrase configurations, including character-set selections; profiles can be applied, duplicated, renamed, deleted, and imported/exported as versioned JSON; imports validate settings, skip duplicate names, and enforce the profile limit; older profiles remain compatible)
 - ⚠️ Encrypted generator history (up to 20 recent passwords/passphrases), with copy/delete/clear controls; generated secrets remain retrievable while the vault is unlocked
 
 ## 3. Authentication and Account Security
@@ -244,7 +244,7 @@ PR #5 has been merged into `main`. Its typed-item corrections, human-centered UX
 
 ## Development Status
 
-This working branch contains persistent device-local security/appearance preferences, saved generator profiles, encrypted generator history, user-defined encrypted item fields, configurable item-history and clipboard-history retention, configurable clipboard auto-clear for MasterKey copy actions, bulk Trash restore/empty operations, guided password-health recommendations, plaintext Bitwarden JSON and common CSV import, and confirmed plaintext CSV export of active vault records. It also includes authenticated encrypted same-vault snapshots and standalone password-encrypted recovery files. Standalone recovery requires the original master password and restores only when no vault database exists at the destination. CSV exports are unencrypted and should be treated as sensitive migration files, not backups. The vault remains local-first; generator profiles store configuration only, never generated passwords.
+This working branch contains persistent device-local security/appearance preferences, saved generator profiles, encrypted generator history, user-defined encrypted item fields, configurable item-history and clipboard-history retention, configurable clipboard auto-clear for MasterKey copy actions, bulk Trash restore/empty operations, guided password-health recommendations, plaintext Bitwarden JSON and common CSV import, and confirmed plaintext CSV export of active vault records. It also includes authenticated encrypted same-vault snapshots and standalone password-encrypted recovery files. Standalone recovery requires the original master password and restores only when no vault database exists at the destination. CSV exports are unencrypted and should be treated as sensitive migration files, not backups. The vault remains local-first; generator profiles store configuration only, never generated passwords, and can be transferred between installations using validated JSON exports.
 
 The major remaining product areas are KDBX import/export, a dedicated Secrets Manager workspace and rotation workflows, browser save/update prompts and broader autofill, optional sync and sharing, small-team Admin Console, platform completion, and independent security review. The settings interface still needs expansion beyond the current security controls.
 
