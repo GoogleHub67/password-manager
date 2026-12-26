@@ -47,7 +47,7 @@
 ## 2. Password and Credential Generators
 
 - ✅ Cryptographically secure password generation using the browser cryptographic random source
-- ✅ Passphrase generation
+- ✅ Passphrase generation with configurable word separators (hyphen, space, underscore, or period), preserved in saved profiles and portable JSON imports/exports
 - ✅ Username generation
 - ✅ Password length and independent uppercase, lowercase, number, and symbol character-set controls; generated passwords include at least one character from every selected set
 - ✅ Saved generator profiles and presets (up to 20 device-local password/passphrase configurations, including character-set selections; profiles can be applied, duplicated, renamed, deleted, and imported/exported as versioned JSON; imports validate settings, skip duplicate names, and enforce the profile limit; older profiles remain compatible)
