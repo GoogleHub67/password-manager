@@ -1732,6 +1732,35 @@ mod tests {
     }
 
     #[test]
+    fn trash_can_be_restored_or_emptied_as_an_atomic_batch() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "bulk Trash test passphrase").unwrap();
+        let first = add_record(&path, &key, "First".into(), "one".into(), "secret-one".into(),
+            "one.example".into(), "Login".into(), serde_json::json!({})).unwrap();
+        let second = add_record(&path, &key, "Second".into(), "two".into(), "secret-two".into(),
+            "two.example".into(), "Login".into(), serde_json::json!({})).unwrap();
+        update_record(&path, &key, first.id.clone(), "First updated".into(), "one".into(),
+            "secret-one-updated".into(), "one.example".into(), "Login".into(), serde_json::json!({})).unwrap();
+        delete_record(&path, &first.id).unwrap();
+        delete_record(&path, &second.id).unwrap();
+        assert_eq!(get_trash_records(&path, &key).unwrap().len(), 2);
+        assert_eq!(restore_all_trash(&path).unwrap(), 2);
+        assert_eq!(get_records(&path, &key).unwrap().len(), 2);
+        delete_record(&path, &first.id).unwrap();
+        delete_record(&path, &second.id).unwrap();
+        assert_eq!(empty_trash(&path).unwrap(), 2);
+        assert!(get_trash_records(&path, &key).unwrap().is_empty());
+        assert!(get_record(&path, &key, &first.id).is_err());
+        let connection = connect(&path).unwrap();
+        let history_count: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM encrypted_item_history WHERE record_id=?1", [&first.id], |row| row.get(0)
+        ).unwrap();
+        assert_eq!(history_count, 0);
+        assert_eq!(empty_trash(&path).unwrap(), 0);
+    }
+
+    #[test]
     fn clipboard_history_settings_are_persisted_validated_and_prune_existing_entries() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("vault.sqlite3");
