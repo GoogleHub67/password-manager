@@ -116,8 +116,9 @@ export default function App() {
     const file=event.target.files?.[0];event.target.value="";if(!file)return;
     if(file.size>10*1024*1024){setImportMessage("Import files are limited to 10 MiB.");return;}
     setImportBusy(true);setImportMessage("");
+    let imported=0;
     try {
-      const text=await file.text();
+      const text=(await file.text()).replace(/^\\uFEFF/,"");
       let items:Array<{title:string;username:string;password:string;website:string;category:string;extraFields:Record<string,unknown>}>= [];
       if(file.name.toLowerCase().endsWith(".csv")){
         const rows:string[][]=[];let row:string[]=[],cell="",quoted=false;
@@ -126,21 +127,21 @@ export default function App() {
         if(rows.length<2)throw new Error("The CSV file must contain a header and at least one record.");
         const headers=rows[0].map(value=>value.trim().toLowerCase());
         const get=(values:string[],...names:string[])=>{const index=headers.findIndex(header=>names.includes(header));return index<0?"":values[index]??"";};
-        items=rows.slice(1).map((values,index)=>{const name=get(values,"name","title")||get(values,"url","website")||"Imported item "+(index+1);const username=get(values,"username","login","user name");const password=get(values,"password");const website=get(values,"url","website","uri");const notes=get(values,"notes","note");return {title:name.slice(0,120),username,password,website,category:"Login",extraFields:notes?{notes,importSource:"CSV"}:{importSource:"CSV"}};});
+        items=rows.slice(1).map((values,index)=>{const name=get(values,"name","title")||get(values,"url","website")||"Imported item "+(index+1);const username=get(values,"username","login","user name","login_username");const password=get(values,"password","login_password");const website=get(values,"url","website","uri","login_uri");const notes=get(values,"notes","note");const extraFields:Record<string,unknown>={importSource:"CSV"};if(notes)extraFields.notes=notes;const totp=get(values,"totp","login_totp");if(totp)extraFields.totp=totp;const folder=get(values,"folder");if(folder)extraFields.folder=folder;const favorite=get(values,"favorite");if(favorite)extraFields.favorite=["1","true","yes"].includes(favorite.toLowerCase());return {title:name.slice(0,120),username,password,website,category:"Login",extraFields};});
       } else {
-        const parsed=JSON.parse(text) as {items?:unknown[]};
+        const parsed=JSON.parse(text) as {items?:unknown[];encrypted?:boolean};
+        if(parsed?.encrypted===true)throw new Error("Encrypted Bitwarden exports are not supported. Export a plaintext JSON file, handle it securely, and delete it after import.");
         if(!parsed||!Array.isArray(parsed.items))throw new Error("This JSON file is not a supported Bitwarden export.");
-        items=parsed.items.map((raw,index)=>{const item=raw as Record<string,any>;const login=item.login&&typeof item.login==="object"?item.login:{};const uri=Array.isArray(login.uris)?login.uris.find((entry:any)=>entry&&typeof entry.uri==="string")?.uri??"":"";const fields:Record<string,unknown>={importSource:"Bitwarden JSON"};if(typeof item.notes==="string"&&item.notes)fields[item.type===2?"content":"notes"]=item.notes;if(Array.isArray(login.uris))fields.uris=login.uris.filter((entry:any)=>entry&&typeof entry.uri==="string").map((entry:any)=>entry.uri);if(item.type===2&&item.secureNote)fields.secureNoteType=item.secureNote.type;if(item.type===3&&item.card)Object.assign(fields,{cardholder:item.card.cardholderName??"",brand:item.card.brand??"",cardNumber:item.card.number??"",expiryDate:[item.card.expMonth,item.card.expYear].filter(Boolean).join("/"),cvv:item.card.code??""});if(item.type===4&&item.identity){const identity=item.identity;Object.assign(fields,{fullName:[identity.firstName,identity.middleName,identity.lastName].filter(Boolean).join(" "),email:identity.email??"",phone:identity.phone??"",address:identity.address1??"",addressLine2:identity.address2??"",city:identity.city??"",state:identity.state??"",postalCode:identity.postalCode??"",country:identity.country??"",documentNumber:identity.passportNumber??identity.licenseNumber??""});}return {title:(typeof item.name==="string"&&item.name.trim()?item.name:"Imported item "+(index+1)).slice(0,120),username:typeof login.username==="string"?login.username:"",password:typeof login.password==="string"?login.password:"",website:uri,category:item.type===2?"Secure Note":item.type===3?"Card":item.type===4?"Identity":"Login",extraFields:fields};});
+        items=parsed.items.map((raw,index)=>{const item=raw as Record<string,any>;const login=item.login&&typeof item.login==="object"?item.login:{};const uri=Array.isArray(login.uris)?login.uris.find((entry:any)=>entry&&typeof entry.uri==="string")?.uri??"":"";const fields:Record<string,unknown>={importSource:"Bitwarden JSON"};if(typeof item.notes==="string"&&item.notes)fields[item.type===2?"content":"notes"]=item.notes;if(Array.isArray(login.uris))fields.uris=login.uris.filter((entry:any)=>entry&&typeof entry.uri==="string").map((entry:any)=>entry.uri);if(item.type===2&&item.secureNote)fields.secureNoteType=item.secureNote.type;if(item.type===3&&item.card)Object.assign(fields,{cardholder:item.card.cardholderName??"",brand:item.card.brand??"",cardNumber:item.card.number??"",expiryDate:item.card.expYear&&item.card.expMonth?String(item.card.expYear)+"-"+String(item.card.expMonth).padStart(2,"0")+"-01":"",cvv:item.card.code??""});if(item.type===4&&item.identity){const identity=item.identity;Object.assign(fields,{fullName:[identity.firstName,identity.middleName,identity.lastName].filter(Boolean).join(" "),email:identity.email??"",phone:identity.phone??"",address:identity.address1??"",addressLine2:identity.address2??"",city:identity.city??"",state:identity.state??"",postalCode:identity.postalCode??"",country:identity.country??"",documentNumber:identity.passportNumber??identity.licenseNumber??""});}return {title:(typeof item.name==="string"&&item.name.trim()?item.name:"Imported item "+(index+1)).slice(0,120),username:typeof login.username==="string"?login.username:"",password:typeof login.password==="string"?login.password:"",website:uri,category:item.type===2?"Secure Note":item.type===3?"Card":item.type===4?"Identity":"Login",extraFields:fields};});
       }
       if(!items.length)throw new Error("No importable records were found.");
       if(items.length>500)throw new Error("A single import is limited to 500 records.");
       const valid=items.filter(item=>item.title.trim());
       if(!valid.length)throw new Error("No records have a usable title.");
       if(!window.confirm("Import "+valid.length+" items into this encrypted vault? Existing records will not be changed. Plaintext export files are sensitive; delete the source file securely after import."))return;
-      let imported=0;
       for(const item of valid){await invoke("add_record",item);imported++;}
       await refresh();setFilter("All Items");setSelected(null);setImportMessage("Imported "+imported+" items. Source file contents were not retained by MasterKey.");
-    } catch(e) {setImportMessage("Import failed: "+String(e));}
+    } catch(e) {setImportMessage((imported?"Import stopped after "+imported+" saved item(s): ":"Import failed: ")+String(e));}
     finally {setImportBusy(false);}
   }
   async function refresh(){setRecords(await invoke<Summary[]>("get_records"));}
