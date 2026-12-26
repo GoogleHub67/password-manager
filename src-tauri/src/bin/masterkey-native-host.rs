@@ -30,10 +30,26 @@ fn read_message<R: Read>(r: &mut R) -> io::Result<Option<Value>> {
 fn write_message<W: Write>(w:&mut W,v:&Value)->io::Result<()> { let b=serde_json::to_vec(v).map_err(io::Error::other)?;let n=u32::try_from(b.len()).map_err(io::Error::other)?;w.write_all(&n.to_le_bytes())?;w.write_all(&b)?;w.flush() }
 fn handle(q:&Value,key:&mut Option<Zeroizing<[u8;32]>>,failures:&mut u32,blocked_until:&mut Option<Instant>)->Value {
  match q.get("action").and_then(Value::as_str).unwrap_or("") {
- "unlock"=>{let p=match q.get("masterPassword").and_then(Value::as_str){Some(v) if v.chars().count()>=12=>Zeroizing::new(v.to_owned()),_=>return json!({"ok":false,"error":"Enter your MasterKey master password."})};let path=match database_path(){Ok(v)=>v,Err(e)=>return json!({"ok":false,"error":e})};if let Some(until)=*blocked_until{if until>Instant::now(){let remaining=until.duration_since(Instant::now()).as_secs()+1;return json!({"ok":false,"error":format!("Too many attempts. Try again in {remaining} seconds.")});}*blocked_until=None;}match vault::unlock(&path,&p){Ok(k)=>{*failures=0;*blocked_until=None;*key=Some(Zeroizing::new(k));json!({"ok":true})},Err(_)=>{*failures=failures.saturating_add(1);let delay=match *failures{0|1=>0,2=>1,3=>2,4=>4,5=>8,6=>16,_=>30};if delay>0{*blocked_until=Some(Instant::now()+Duration::from_secs(delay));}json!({"ok":false,"error":if delay>0{format!("Could not unlock MasterKey. Try again in {delay} seconds.")}else{"Could not unlock MasterKey. Check the password and vault location.".to_string()}})}}},
+ "unlock"=>{let p=match q.get("masterPassword").and_then(Value::as_str){Some(v) if v.chars().count()>=12=>Zeroizing::new(v.to_owned()),_=>return json!({"ok":false,"error":"Enter your MasterKey master password."})};let path=match database_path(){Ok(v)=>v,Err(e)=>return json!({"ok":false,"error":e})};if let Some(until)=*blocked_until{if until>Instant::now(){let remaining=until.duration_since(Instant::now()).as_secs()+1;return json!({"ok":false,"error":format!("Too many attempts. Try again in {remaining} seconds.")});}*blocked_until=None;}match vault::unlock(&path,&p){Ok(k)=>{*failures=0;*blocked_until=None;*key=Some(Zeroizing::new(k));json!({"ok":true})},Err(_)=>{*failures=(*failures).saturating_add(1);let delay=match *failures{0|1=>0,2=>1,3=>2,4=>4,5=>8,6=>16,_=>30};if delay>0{*blocked_until=Some(Instant::now()+Duration::from_secs(delay));}json!({"ok":false,"error":if delay>0{format!("Could not unlock MasterKey. Try again in {delay} seconds.")}else{"Could not unlock MasterKey. Check the password and vault location.".to_string()}})}}},
  "list_matches"=>{let k=match key.as_ref(){Some(v)=>v,None=>return json!({"ok":false,"error":"Unlock MasterKey first."})};let o=match q.get("origin").and_then(Value::as_str).and_then(origin){Some(v)=>v,None=>return json!({"ok":false,"error":"Unsupported page origin."})};let p=match database_path(){Ok(v)=>v,Err(e)=>return json!({"ok":false,"error":e})};match vault::get_records(&p,k){Ok(rs)=>{let matches:Vec<Value>=rs.into_iter().filter(|r|r.category=="Login"&&origin(&r.website).as_deref()==Some(o.as_str())).map(|r|json!({"id":r.id,"title":r.title,"username":r.username,"website":r.website})).collect();json!({"ok":true,"matches":matches})},Err(_)=>json!({"ok":false,"error":"Could not read the unlocked vault."})}},
  "get_credentials"=>{let k=match key.as_ref(){Some(v)=>v,None=>return json!({"ok":false,"error":"Unlock MasterKey first."})};let id=match q.get("recordId").and_then(Value::as_str){Some(v)=>v,None=>return json!({"ok":false,"error":"Select a saved login."})};let o=match q.get("origin").and_then(Value::as_str).and_then(origin){Some(v)=>v,None=>return json!({"ok":false,"error":"Unsupported page origin."})};let p=match database_path(){Ok(v)=>v,Err(e)=>return json!({"ok":false,"error":e})};match vault::get_record(&p,k,id){Ok(r) if r.category=="Login"&&origin(&r.website).as_deref()==Some(o.as_str())=>json!({"ok":true,"username":r.username,"password":r.password.as_str()}),_=>json!({"ok":false,"error":"Selected login does not match this exact origin."})}},
  _=>json!({"ok":false,"error":"Unsupported browser request."})
  }
 }
 fn main(){let stdin=io::stdin();let stdout=io::stdout();let mut input=stdin.lock();let mut output=stdout.lock();let mut key=None;let mut failures=0u32;let mut blocked_until=None;loop{let q=match read_message(&mut input){Ok(Some(v))=>v,Ok(None)=>break,Err(e)=>{eprintln!("MasterKey host input error: {e}");break}};let r=handle(&q,&mut key,&mut failures,&mut blocked_until);if let Err(e)=write_message(&mut output,&r){eprintln!("MasterKey host output error: {e}");break;}}}
+
+#[cfg(test)]
+mod tests {
+    use super::origin;
+
+    #[test]
+    fn origin_matching_uses_exact_scheme_host_and_port() {
+        assert_eq!(origin("https://example.com/login"), Some("https://example.com".into()));
+        assert_eq!(origin("https://example.com:443/path"), Some("https://example.com".into()));
+        assert_eq!(origin("http://example.com:80"), Some("http://example.com".into()));
+        assert_ne!(origin("https://example.com.evil.test"), origin("https://example.com"));
+        assert_ne!(origin("http://example.com"), origin("https://example.com"));
+        assert_ne!(origin("https://sub.example.com"), origin("https://example.com"));
+        assert_eq!(origin("javascript:alert(1)"), None);
+    }
+}
