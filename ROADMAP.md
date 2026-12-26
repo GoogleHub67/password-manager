@@ -126,7 +126,7 @@
 
 ## 10. Backup and Migration
 
-- ⚠️ Versioned authenticated encrypted database backups and validated restoration are implemented; UI confirmation, file-size limits and independent security review remain relevant
+- ⚠️ Versioned authenticated encrypted same-vault snapshots and validated restoration are implemented; standalone recovery from a backup without the original database remains planned
 - ❌ Automatic backup scheduling
 - ❌ Bitwarden import/export
 - ❌ KeePass/KDBX import/export
@@ -239,7 +239,7 @@ PR #5 has been merged into `main`. Its typed-item corrections, human-centered UX
 
 ## Development Status
 
-This working branch contains the current main implementation plus persistent device-local security/appearance preferences, saved password/passphrase generator profiles, and authenticated encrypted backup/restore. Backup restoration preserves the current master-password wrapper and validates the backup before replacing the database. The vault remains local-first; these preference/profile records are not vault secrets and do not contain generated passwords.
+This working branch contains the current main implementation plus persistent device-local security/appearance preferences, saved password/passphrase generator profiles, and authenticated encrypted backup/restore. Same-vault snapshot restoration preserves the current master-password wrapper and validates the backup before replacing the database; standalone disaster recovery from a backup file without the original database is not implemented yet. The vault remains local-first; these preference/profile records are not vault secrets and do not contain generated passwords.
 
 The major remaining product areas are browser integration, encrypted backup and migration, optional sync and sharing, the separate Secrets Manager, small-team Admin Console, platform completion, and independent security review. The settings interface still needs expansion beyond the current security controls.
 
