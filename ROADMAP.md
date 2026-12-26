@@ -36,7 +36,7 @@
 - ✅ Bulk favorite/unfavorite, move selected items to Trash, move selected items between folders, and add tags to selected items
 - ✅ Copy selected item names, usernames, and website URLs as newline-separated lists
 - ❌ Multiple independent vaults
-- ❌ Custom item types and fields
+- ⚠️ User-defined per-item text and sensitive fields (up to 30 per item), encrypted with the parent vault record; fully custom item templates remain planned
 - ❌ Encrypted file attachments
 - ✅ Item duplication
 - ⚠️ Bulk folder assignment is available; advanced collection permissions and richer folder management remain planned
@@ -239,7 +239,7 @@ PR #5 has been merged into `main`. Its typed-item corrections, human-centered UX
 
 ## Development Status
 
-This working branch contains persistent device-local security/appearance preferences, saved generator profiles, encrypted generator history, authenticated encrypted same-vault snapshots, standalone password-encrypted recovery files, configurable clipboard-history retention, and guided password-health recommendations. Standalone recovery requires the original master password and restores only when no vault database exists at the destination. The vault remains local-first; these preference/profile records are not vault secrets and do not contain generated passwords.
+This working branch contains persistent device-local security/appearance preferences, saved generator profiles, encrypted generator history, user-defined encrypted item fields, authenticated encrypted same-vault snapshots, standalone password-encrypted recovery files, configurable clipboard-history retention, and guided password-health recommendations. Standalone recovery requires the original master password and restores only when no vault database exists at the destination. The vault remains local-first; these preference/profile records are not vault secrets and do not contain generated passwords.
 
 The major remaining product areas are browser integration, encrypted backup and migration, optional sync and sharing, the separate Secrets Manager, small-team Admin Console, platform completion, and independent security review. The settings interface still needs expansion beyond the current security controls.
 
