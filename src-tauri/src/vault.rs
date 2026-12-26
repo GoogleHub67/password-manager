@@ -1679,6 +1679,33 @@ mod tests {
     }
 
     #[test]
+    fn item_history_settings_are_persisted_validated_and_prune_per_item() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "item history settings test passphrase").unwrap();
+        let saved = add_record(&path, &key, "History item".into(), "user".into(), "initial".into(),
+            "history.example".into(), "Login".into(), serde_json::json!({})).unwrap();
+        let defaults = get_item_history_settings(&path).unwrap();
+        assert_eq!(defaults.retention_days, 90);
+        assert_eq!(defaults.max_versions, 50);
+        let settings = set_item_history_settings(&path, 0, 10).unwrap();
+        assert_eq!(settings.retention_days, 0);
+        assert_eq!(settings.max_versions, 10);
+        for index in 0..12 {
+            update_record(&path, &key, saved.id.clone(), format!("Version {index}"), "user".into(),
+                format!("secret-{index}"), "history.example".into(), "Login".into(), serde_json::json!({})).unwrap();
+        }
+        assert_eq!(get_record_history(&path, &key, &saved.id).unwrap().len(), 10);
+        assert_eq!(get_item_history_settings(&path).unwrap().max_versions, 10);
+        assert!(set_item_history_settings(&path, 2, 10).is_err());
+        assert!(set_item_history_settings(&path, 7, 999).is_err());
+        let connection = connect(&path).unwrap();
+        connection.execute("UPDATE encrypted_item_history SET created_at=1", []).unwrap();
+        set_item_history_settings(&path, 7, 10).unwrap();
+        assert!(get_record_history(&path, &key, &saved.id).unwrap().is_empty());
+    }
+
+    #[test]
     fn clipboard_history_settings_are_persisted_validated_and_prune_existing_entries() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("vault.sqlite3");
