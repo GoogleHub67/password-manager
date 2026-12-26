@@ -49,7 +49,7 @@ const PASSPHRASE_ADJECTIVES = ["amber","brisk","calm","clever","cool","crisp","c
 const PASSPHRASE_NOUNS = ["acorn","anchor","apricot","arch","atlas","badger","bamboo","beacon","birch","bluebird","brook","cactus","canyon","castle","cedar","cello","comet","coral","cricket","cypress","delta","dolphin","dragon","ember","falcon","feather","fern","field","finch","fjord","forest","galaxy","garden","glacier","harbor","hazel","heron","island","jasmine","jigsaw","juniper","kettle","lantern","lemon","lotus","maple","marble","meadow","meteor","mosaic","mountain","nectar","ocean","olive","orchid","otter","panda","pebble","pepper","phoenix","piano","planet","pocket","prairie"];
 function generatePassphrase(words = 6, separator: "-" | " " | "_" | "." = "-"): string {
   if (words < 4 || words > 12) throw new Error("Choose between 4 and 12 word pairs.");
-  return Array.from({length:words},()=>PASSPHRASE_ADJECTIVES[secureRandomInt(PASSPHRASE_ADJECTIVES.length)]+"-"+PASSPHRASE_NOUNS[secureRandomInt(PASSPHRASE_NOUNS.length)]).join(separator);
+  return Array.from({length:words},()=>PASSPHRASE_ADJECTIVES[secureRandomInt(PASSPHRASE_ADJECTIVES.length)]+separator+PASSPHRASE_NOUNS[secureRandomInt(PASSPHRASE_NOUNS.length)]).join(separator);
 }
 function generateUsername(length = 14): string {
   const alphabet = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
