@@ -9,5 +9,5 @@ $manifest=@{name="com.masterkey.desktop";description="MasterKey local browser in
 [System.IO.File]::WriteAllText($manifestPath,$manifest,[System.Text.UTF8Encoding]::new($false))
 $key="HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.masterkey.desktop"
 New-Item -Path $key -Force | Out-Null
-Set-ItemProperty -Path $key -Name "(default)" -Value $manifestPath
+Set-Item -Path $key -Value $manifestPath
 Write-Host "Registered MasterKey native messaging host: $manifestPath"
