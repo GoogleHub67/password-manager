@@ -1476,6 +1476,28 @@ mod tests {
 
 
     #[test]
+    fn password_health_returns_guidance_without_exposing_password_values() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "health recommendations test password").unwrap();
+        let short = add_record(&path, &key, "Short".into(), "short-user".into(), "tiny".into(),
+            "short.example".into(), "Login".into(), serde_json::json!({})).unwrap();
+        let reused_a = add_record(&path, &key, "Reuse A".into(), "a-user".into(), "shared-secret-value".into(),
+            "a.example".into(), "Login".into(), serde_json::json!({})).unwrap();
+        let reused_b = add_record(&path, &key, "Reuse B".into(), "b-user".into(), "shared-secret-value".into(),
+            "b.example".into(), "Login".into(), serde_json::json!({})).unwrap();
+        let report = password_health(&path, &key).unwrap();
+        assert!(report.weak.iter().any(|item| item.id == short.id));
+        assert!(report.reused.iter().any(|item| item.id == reused_a.id));
+        assert!(report.reused.iter().any(|item| item.id == reused_b.id));
+        assert!(report.recommendations.iter().any(|item| item.id == short.id && item.issue == "Short password"));
+        assert!(report.recommendations.iter().any(|item| item.id == reused_a.id && item.issue == "Reused password"));
+        let serialized = serde_json::to_string(&report).unwrap();
+        assert!(!serialized.contains("tiny"));
+        assert!(!serialized.contains("shared-secret-value"));
+    }
+
+    #[test]
     fn generator_history_is_encrypted_bounded_and_retrievable() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("vault.sqlite3");
