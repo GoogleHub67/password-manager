@@ -18,7 +18,9 @@
 - ✅ Reveal and hide secret fields
 - ✅ Explicit copy controls for protected secret fields
 - ✅ Delete items using recoverable Trash
-- ✅ Restore items from Trash
+- ✅ Restore individual items from Trash
+- ✅ Restore all trashed items in one operation
+- ✅ Empty Trash in one confirmed, transactional operation, including each item's encrypted version history
 - ✅ Permanently delete trashed items and their stored history
 - ✅ Category navigation and counts
 - ✅ Search by title, username, website, and category
@@ -92,7 +94,7 @@
 - ✅ Recoverable deleted-item Trash
 - ✅ Restore items from Trash
 - ⚠️ Permanent deletion is implemented; storage-level secure erasure cannot be guaranteed on SSDs, snapshots, or backups
-- ❌ Configurable history retention
+- ⚠️ Configurable encrypted item-history retention (0/7/30/90/180/365 days) and per-item version limits (10/25/50/100/200); changes prune existing history
 - ❌ Vault-wide recovery workflow
 
 ## 7. Clipboard Manager
