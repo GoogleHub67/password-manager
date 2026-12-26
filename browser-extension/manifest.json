@@ -1,0 +1,1 @@
+{"manifest_version":3,"name":"MasterKey Browser Autofill","version":"1.0.0","description":"User-initiated exact-origin autofill from the local MasterKey vault.","permissions":["activeTab","scripting","nativeMessaging"],"action":{"default_title":"MasterKey autofill","default_popup":"popup.html"}}
