@@ -128,7 +128,14 @@ fn connect(path: &Path) -> Result<Connection, String> {
             ciphertext BLOB NOT NULL
          );
          CREATE INDEX IF NOT EXISTS idx_item_history_record
-         ON encrypted_item_history(record_id, history_id DESC);;
+         ON encrypted_item_history(record_id, history_id DESC);
+         CREATE TABLE IF NOT EXISTS item_history_settings (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            retention_days INTEGER NOT NULL DEFAULT 90,
+            max_versions INTEGER NOT NULL DEFAULT 50
+         );
+         INSERT OR IGNORE INTO item_history_settings (id, retention_days, max_versions)
+         VALUES (1, 90, 50);
          CREATE TABLE IF NOT EXISTS deleted_records (record_id TEXT PRIMARY KEY NOT NULL, deleted_at INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS encrypted_clipboard_history (
             clipboard_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -693,6 +700,8 @@ pub fn update_record(
             params![nonce.as_slice(), ciphertext, record.id],
         )
         .map_err(|_| "Could not update the encrypted vault record".to_string())?;
+    let settings = read_item_history_settings(&transaction)?;
+    prune_item_history(&transaction, settings.retention_days, settings.max_versions)?;
     transaction
         .commit()
         .map_err(|_| "Could not safely commit the item update".to_string())?;
@@ -718,6 +727,72 @@ pub struct VaultRecordHistorySummary {
     pub username: String,
     pub website: String,
     pub category: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemHistorySettings {
+    pub retention_days: i64,
+    pub max_versions: i64,
+}
+
+fn prune_item_history(connection: &Connection, retention_days: i64, max_versions: i64) -> Result<(), String> {
+    if retention_days > 0 {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| "System clock is invalid".to_string())?.as_secs() as i64;
+        connection.execute(
+            "DELETE FROM encrypted_item_history WHERE created_at < ?1",
+            [now.saturating_sub(retention_days.saturating_mul(24 * 60 * 60))],
+        ).map_err(|_| "Could not apply item-history age retention".to_string())?;
+    }
+    let mut statement = connection.prepare("SELECT DISTINCT record_id FROM encrypted_item_history")
+        .map_err(|_| "Could not inspect item-history retention".to_string())?;
+    let ids = statement.query_map([], |row| row.get::<_, String>(0))
+        .map_err(|_| "Could not inspect item-history retention".to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| "Could not inspect item-history retention".to_string())?;
+    drop(statement);
+    for id in ids {
+        connection.execute(
+            "DELETE FROM encrypted_item_history WHERE history_id IN (
+                SELECT history_id FROM encrypted_item_history WHERE record_id=?1
+                ORDER BY created_at DESC, history_id DESC LIMIT -1 OFFSET ?2
+             )",
+            params![id, max_versions],
+        ).map_err(|_| "Could not apply item-history version limit".to_string())?;
+    }
+    Ok(())
+}
+
+fn read_item_history_settings(connection: &Connection) -> Result<ItemHistorySettings, String> {
+    connection.query_row(
+        "SELECT retention_days, max_versions FROM item_history_settings WHERE id=1",
+        [],
+        |row| Ok(ItemHistorySettings { retention_days: row.get(0)?, max_versions: row.get(1)? }),
+    ).map_err(|_| "Could not read item-history settings".to_string())
+}
+
+pub fn get_item_history_settings(path: &Path) -> Result<ItemHistorySettings, String> {
+    let connection = connect(path)?;
+    read_item_history_settings(&connection)
+}
+
+pub fn set_item_history_settings(path: &Path, retention_days: i64, max_versions: i64) -> Result<ItemHistorySettings, String> {
+    if ![0, 7, 30, 90, 180, 365].contains(&retention_days) {
+        return Err("Choose an item-history retention period from the available options".into());
+    }
+    if ![10, 25, 50, 100, 200].contains(&max_versions) {
+        return Err("Choose an item-history limit between 10 and 200 versions per item".into());
+    }
+    let mut connection = connect(path)?;
+    let transaction = connection.transaction().map_err(|_| "Could not begin item-history settings update".to_string())?;
+    transaction.execute(
+        "UPDATE item_history_settings SET retention_days=?1, max_versions=?2 WHERE id=1",
+        params![retention_days, max_versions],
+    ).map_err(|_| "Could not save item-history settings".to_string())?;
+    prune_item_history(&transaction, retention_days, max_versions)?;
+    transaction.commit().map_err(|_| "Could not commit item-history settings".to_string())?;
+    Ok(ItemHistorySettings { retention_days, max_versions })
 }
 
 pub fn get_record_history(
@@ -807,6 +882,8 @@ pub fn restore_record_history(
             params![previous.0, previous.1, record_id],
         )
         .map_err(|_| "Could not restore the selected item version".to_string())?;
+    let settings = read_item_history_settings(&transaction)?;
+    prune_item_history(&transaction, settings.retention_days, settings.max_versions)?;
     transaction
         .commit()
         .map_err(|_| "Could not safely commit the history restore".to_string())?;
