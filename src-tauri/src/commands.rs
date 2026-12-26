@@ -638,3 +638,23 @@ mod authentication_throttle_tests {
         assert_eq!(retry_delay(100), Duration::from_secs(30));
     }
 }
+
+
+#[tauri::command]
+pub fn export_vault_backup(session: State<'_, VaultSession>) -> Result<Vec<u8>, String> {
+    let guard = session.unlocked.lock()
+        .map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::export_encrypted_backup(&unlocked.database_path, &unlocked.key)
+}
+
+#[tauri::command]
+pub fn restore_vault_backup(
+    session: State<'_, VaultSession>,
+    backup: Vec<u8>,
+) -> Result<(), String> {
+    let guard = session.unlocked.lock()
+        .map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::restore_encrypted_backup(&unlocked.database_path, &unlocked.key, &backup)
+}
