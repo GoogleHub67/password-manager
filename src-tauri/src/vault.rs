@@ -1423,7 +1423,7 @@ const RECOVERY_MAX_BYTES: usize = BACKUP_MAX_BYTES + RECOVERY_HEADER_LEN + 16;
 
 pub fn export_standalone_backup(path: &Path, key: &[u8; KEY_LEN], master_password: &str) -> Result<Vec<u8>, String> {
     let verified = Zeroizing::new(unlock(path, master_password)?);
-    if !bool::from(verified.ct_eq(key)) { return Err("The supplied master password does not unlock this vault".into()); }
+    if !bool::from(verified[..].ct_eq(&key[..])) { return Err("The supplied master password does not unlock this vault".into()); }
     let connection = connect(path)?;
     connection.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").map_err(|_| "Could not prepare the vault for recovery backup".to_string())?;
     drop(connection);
@@ -1528,6 +1528,10 @@ mod tests {
             "recovery-secret".into(), "recovery.example".into(), "Login".into(), serde_json::json!({})).unwrap();
         let backup = export_standalone_backup(&source, &key, password).unwrap();
         assert!(backup.starts_with(RECOVERY_MAGIC));
+        let mut tampered = backup.clone();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 0x01;
+        assert!(restore_standalone_backup(&directory.path().join("tampered.sqlite3"), password, &tampered).is_err());
         assert!(!backup.windows(b"recovery-secret".len()).any(|w| w == b"recovery-secret"));
         assert!(export_standalone_backup(&source, &key, "incorrect master password").is_err());
         assert!(restore_standalone_backup(&destination, "incorrect master password", &backup).is_err());
