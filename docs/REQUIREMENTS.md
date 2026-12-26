@@ -117,6 +117,10 @@ Enterprise-only functionality is excluded:
 
 Personal sharing and small-group collaboration remain in scope.
 
+## Implementation status note
+
+The current development branch includes an experimental Chrome native-messaging autofill prototype, a Developer Secret encrypted item type, and import support for plaintext Bitwarden JSON and common CSV login exports. These are not complete implementations of every browser, migration, or Secrets Manager requirement above. KDBX import/export, browser save/update prompts, payment-card and identity autofill, dedicated project/environment workspaces, secret versioning, and rotation automation remain outstanding.
+
 ## Privacy and network defaults
 
 - No telemetry by default.
