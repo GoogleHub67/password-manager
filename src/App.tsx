@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 type Summary = { id: string; title: string; username: string; website: string; category: string; favorite: boolean; tags: string[]; expiresAt: string | null; folder: string };
@@ -212,7 +212,7 @@ export default function App() {
       anchor.href=url;
       anchor.download="masterkey-backup-"+new Date().toISOString().replace(/[:.]/g,"-")+".mkbackup";
       document.body.appendChild(anchor);anchor.click();anchor.remove();
-      URL.revokeObjectURL(url);
+      window.setTimeout(()=>URL.revokeObjectURL(url),1000);
       setBackupMessage("Encrypted backup exported. Keep the file somewhere safe.");
     } catch(e) { setBackupMessage(String(e)); }
     finally { setBackupBusy(false); }
@@ -223,7 +223,7 @@ export default function App() {
     } catch(e) { setBackupMessage(String(e)); }
     finally { setBackupBusy(false); }
   }
-  async function importVaultBackup(event:React.ChangeEvent<HTMLInputElement>){
+  async function importVaultBackup(event:ChangeEvent<HTMLInputElement>){
     const file=event.target.files?.[0];
     event.target.value="";
     if(!file)return;
