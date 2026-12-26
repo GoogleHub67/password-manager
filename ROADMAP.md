@@ -50,7 +50,7 @@
 - ✅ Passphrase generation
 - ✅ Username generation
 - ✅ Password length and independent uppercase, lowercase, number, and symbol character-set controls; generated passwords include at least one character from every selected set
-- ✅ Saved generator profiles and presets (up to 20 device-local password/passphrase configurations, including character-set selections; profiles can be renamed, applied, and deleted; older profiles remain compatible)
+- ✅ Saved generator profiles and presets (up to 20 device-local password/passphrase configurations, including character-set selections; profiles can be applied, duplicated, renamed, and deleted; older profiles remain compatible)
 - ⚠️ Encrypted generator history (up to 20 recent passwords/passphrases), with copy/delete/clear controls; generated secrets remain retrievable while the vault is unlocked
 
 ## 3. Authentication and Account Security
