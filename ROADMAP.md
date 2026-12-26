@@ -5,7 +5,7 @@
 - ❌ Planned or not yet implemented.
 - ⚠️ Basic implementation exists; additional validation, platform testing, or security review remains.
 
-> Status describes code currently present in `main`, not production readiness. MasterKey is still a development project. Use sample data only and do not store real credentials until the application has undergone independent security review.
+> Status describes code currently present in this working branch, not production readiness. MasterKey is still a development project. Use sample data only and do not store real credentials until the application has undergone independent security review.
 
 ## 1. Core Vault and Item Management
 
@@ -47,7 +47,7 @@
 - ✅ Passphrase generation
 - ✅ Username generation
 - ✅ Password length and character-option controls
-- ❌ Saved generator profiles and presets
+- ✅ Saved generator profiles and presets (up to 20 device-local password/passphrase configurations)
 - ❌ Generator history
 
 ## 3. Authentication and Account Security
@@ -56,8 +56,8 @@
 - ✅ Vault lock and unlock
 - ✅ Master-password change with rewrapping of the existing vault key
 - ⚠️ Reauthentication for selected sensitive actions
-- ❌ Authentication retry throttling
-- ❌ Configurable automatic vault lock
+- ⚠️ Authentication retry throttling (in-memory exponential backoff; resets when the app process exits)
+- ✅ Configurable automatic vault lock (5, 10, 15, 30, or 60 minutes; persistent device-local preference, with an explicit disabled option)
 - ❌ MasterKey TOTP-based login verification and enrollment
 - ❌ PIN or platform biometric convenience unlock
 - ❌ Hardware security key support
@@ -169,7 +169,7 @@
 - ✅ Tauri 2 desktop foundation
 - ✅ TypeScript frontend
 - ✅ Basic navigation and category views
-- ✅ Dark and light appearance
+- ✅ Dark and light appearance\n- ✅ Device-local appearance preference persists across app restarts
 - ✅ Platform-native font stack and improved typography
 - ✅ Improved spacing, readable controls, and visible keyboard focus states
 - ✅ Clearer interface copy and typed-item form corrections
@@ -238,8 +238,8 @@ PR #5 has been merged into `main`. Its typed-item corrections, human-centered UX
 
 ## Development Status
 
-The current main branch contains a local encrypted vault with typed records, item editing, sorting and filtering, folders, favorites, multi-select and bulk actions, encrypted item history, recoverable Trash, password and passphrase generators, TOTP generation, password-health checks, encrypted clipboard history, and the PR #5 UX/documentation updates.
+This working branch contains the current main implementation plus persistent device-local security/appearance preferences and saved password/passphrase generator profiles. The vault remains local-first; these preference/profile records are not vault secrets and do not contain generated passwords.
 
-The major remaining product areas are browser integration, configurable security settings, backup and migration, optional sync and sharing, the separate Secrets Manager, small-team Admin Console, platform completion, and independent security review.
+The major remaining product areas are browser integration, encrypted backup and migration, optional sync and sharing, the separate Secrets Manager, small-team Admin Console, platform completion, and independent security review. The settings interface still needs expansion beyond the current security controls.
 
 **Do not store real credentials in this development build.**
