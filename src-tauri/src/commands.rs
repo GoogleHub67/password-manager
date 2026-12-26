@@ -279,6 +279,13 @@ pub fn add_record(
 }
 
 #[tauri::command]
+pub fn export_vault_csv(session: State<'_, VaultSession>) -> Result<String, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::export_records_csv(&unlocked.database_path, &unlocked.key)
+}
+
+#[tauri::command]
 pub fn get_records(session: State<'_, VaultSession>) -> Result<Vec<VaultRecordSummary>, String> {
     let guard = session
         .unlocked
@@ -334,6 +341,24 @@ pub fn update_record(
         category,
         extra_fields,
     )
+}
+
+#[tauri::command]
+pub fn get_item_history_settings(session: State<'_, VaultSession>) -> Result<vault::ItemHistorySettings, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::get_item_history_settings(&unlocked.database_path)
+}
+
+#[tauri::command]
+pub fn set_item_history_settings(
+    session: State<'_, VaultSession>,
+    retention_days: i64,
+    max_versions: i64,
+) -> Result<vault::ItemHistorySettings, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::set_item_history_settings(&unlocked.database_path, retention_days, max_versions)
 }
 
 #[tauri::command]
@@ -480,6 +505,29 @@ pub async fn check_password_breaches(
     Ok(vault::PasswordBreachReport { checked, exposed })
 }
 
+
+#[tauri::command]
+pub fn get_clipboard_history_settings(
+    session: State<'_, VaultSession>,
+) -> Result<vault::ClipboardHistorySettings, String> {
+    let guard = session.unlocked.lock()
+        .map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::get_clipboard_history_settings(&unlocked.database_path)
+}
+
+#[tauri::command]
+pub fn set_clipboard_history_settings(
+    session: State<'_, VaultSession>,
+    retention_days: i64,
+    max_entries: i64,
+) -> Result<vault::ClipboardHistorySettings, String> {
+    let guard = session.unlocked.lock()
+        .map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::set_clipboard_history_settings(&unlocked.database_path, retention_days, max_entries)
+}
+
 #[tauri::command]
 pub fn save_clipboard_entry(
     session: State<'_, VaultSession>,
@@ -554,6 +602,56 @@ pub fn clear_clipboard_history(session: State<'_, VaultSession>) -> Result<(), S
 }
 
 #[tauri::command]
+pub fn add_generator_history(session: State<'_, VaultSession>, mode: String, value: String) -> Result<vault::GeneratorHistoryEntry, String> {
+    let value = Zeroizing::new(value);
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::add_generator_history(&unlocked.database_path, &unlocked.key, &mode, &value)
+}
+#[tauri::command]
+pub fn get_generator_history(session: State<'_, VaultSession>) -> Result<Vec<vault::GeneratorHistoryEntry>, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::get_generator_history(&unlocked.database_path)
+}
+#[tauri::command]
+pub fn get_generator_history_value(session: State<'_, VaultSession>, entry_id: i64) -> Result<Zeroizing<String>, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::get_generator_history_value(&unlocked.database_path, &unlocked.key, entry_id)
+}
+#[tauri::command]
+pub fn delete_generator_history(session: State<'_, VaultSession>, entry_id: i64) -> Result<(), String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::delete_generator_history(&unlocked.database_path, entry_id)
+}
+#[tauri::command]
+pub fn clear_generator_history(session: State<'_, VaultSession>) -> Result<(), String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::clear_generator_history(&unlocked.database_path)
+}
+#[tauri::command]
+pub fn export_standalone_backup(session: State<'_, VaultSession>, master_password: String) -> Result<Vec<u8>, String> {
+    let master_password = Zeroizing::new(master_password);
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::export_standalone_backup(&unlocked.database_path, &unlocked.key, &master_password)
+}
+#[tauri::command]
+pub fn restore_standalone_backup(app: AppHandle, session: State<'_, VaultSession>, master_password: String, backup: Vec<u8>) -> Result<(), String> {
+    let master_password = Zeroizing::new(master_password);
+    let mut guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    if guard.is_some() { return Err("Lock the current vault before restoring a standalone backup".into()); }
+    let path = database_path(&app)?;
+    let key = vault::restore_standalone_backup(&path, &master_password, &backup)?;
+    *guard = Some(UnlockedVault { key: Zeroizing::new(key), database_path: path });
+    if let Ok(mut throttle) = session.unlock_throttle.lock() { throttle.failures = 0; throttle.blocked_until = None; }
+    Ok(())
+}
+
+#[tauri::command]
 pub fn get_password_health(
     session: State<'_, VaultSession>,
 ) -> Result<vault::PasswordHealthReport, String> {
@@ -606,6 +704,20 @@ pub fn restore_deleted_record(
     vault::restore_deleted_record(&u.database_path, &record_id)
 }
 #[tauri::command]
+pub fn restore_all_trash(session: State<'_, VaultSession>) -> Result<usize, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::restore_all_trash(&unlocked.database_path)
+}
+
+#[tauri::command]
+pub fn empty_trash(session: State<'_, VaultSession>) -> Result<usize, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::empty_trash(&unlocked.database_path)
+}
+
+#[tauri::command]
 pub fn permanently_delete_record(
     session: State<'_, VaultSession>,
     record_id: String,
@@ -637,4 +749,24 @@ mod authentication_throttle_tests {
         assert_eq!(retry_delay(7), Duration::from_secs(30));
         assert_eq!(retry_delay(100), Duration::from_secs(30));
     }
+}
+
+
+#[tauri::command]
+pub fn export_vault_backup(session: State<'_, VaultSession>) -> Result<Vec<u8>, String> {
+    let guard = session.unlocked.lock()
+        .map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::export_encrypted_backup(&unlocked.database_path, &unlocked.key)
+}
+
+#[tauri::command]
+pub fn restore_vault_backup(
+    session: State<'_, VaultSession>,
+    backup: Vec<u8>,
+) -> Result<(), String> {
+    let guard = session.unlocked.lock()
+        .map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::restore_encrypted_backup(&unlocked.database_path, &unlocked.key, &backup)
 }
