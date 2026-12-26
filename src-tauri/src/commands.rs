@@ -337,6 +337,24 @@ pub fn update_record(
 }
 
 #[tauri::command]
+pub fn get_item_history_settings(session: State<'_, VaultSession>) -> Result<vault::ItemHistorySettings, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::get_item_history_settings(&unlocked.database_path)
+}
+
+#[tauri::command]
+pub fn set_item_history_settings(
+    session: State<'_, VaultSession>,
+    retention_days: i64,
+    max_versions: i64,
+) -> Result<vault::ItemHistorySettings, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::set_item_history_settings(&unlocked.database_path, retention_days, max_versions)
+}
+
+#[tauri::command]
 pub fn get_record_history(
     session: State<'_, VaultSession>,
     record_id: String,
