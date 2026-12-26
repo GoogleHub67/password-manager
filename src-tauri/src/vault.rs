@@ -70,6 +70,16 @@ pub struct VaultRecordSummary {
     pub expires_at: Option<String>,
     #[serde(default)]
     pub folder: String,
+    #[serde(default)]
+    pub project: Option<String>,
+    #[serde(default)]
+    pub environment: Option<String>,
+    #[serde(default)]
+    pub service: Option<String>,
+    #[serde(default)]
+    pub secret_name: Option<String>,
+    #[serde(default, skip_serializing)]
+    extra_fields: serde_json::Value,
 }
 
 #[derive(Deserialize)]
@@ -469,7 +479,22 @@ pub fn get_records(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<VaultRecordSu
         if envelope.version != 1 || envelope.record.id != id {
             return Err("An encrypted vault record failed integrity checks".into());
         }
-        records.push(envelope.record);
+        let mut summary = envelope.record;
+        if summary.category == "Developer Secret" {
+            let metadata = &summary.extra_fields;
+            let read_text = |key: &str| {
+                metadata.get(key)
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned)
+            };
+            summary.project = read_text("project");
+            summary.environment = read_text("environment");
+            summary.service = read_text("service");
+            summary.secret_name = read_text("secretName");
+        }
+        records.push(summary);
     }
     Ok(records)
 }
