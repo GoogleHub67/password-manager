@@ -1195,6 +1195,22 @@ fn validate_backup_database(path: &Path, key: &[u8; KEY_LEN]) -> Result<(), Stri
                 .map_err(|_| "A backup clipboard entry is not valid text".to_string())?;
         }
     }
+    {
+        let mut statement = connection.prepare("SELECT generator_id, nonce, ciphertext FROM encrypted_generator_history")
+            .map_err(|_| "The backup is missing its encrypted generator history table".to_string())?;
+        let rows = statement.query_map([], |row| Ok((
+            row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?, row.get::<_, Vec<u8>>(2)?
+        ))).map_err(|_| "Could not validate generator history in backup".to_string())?;
+        for row in rows {
+            let (id, nonce, ciphertext) = row.map_err(|_| "A generator history entry could not be read".to_string())?;
+            let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &generator_aad(id))?);
+            let value = std::str::from_utf8(&plaintext)
+                .map_err(|_| "A generator history entry is not valid text".to_string())?;
+            if value.is_empty() || value.len() > 4096 {
+                return Err("A generator history entry has an invalid size".into());
+            }
+        }
+    }
     Ok(())
 }
 
@@ -1306,6 +1322,49 @@ pub fn restore_encrypted_backup(
 mod tests {
     use super::*;
 
+
+    #[test]
+    fn generator_history_is_encrypted_bounded_and_retrievable() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "generator history test password").unwrap();
+        for index in 0..25 {
+            add_generator_history(&path, &key, "password", &format!("generated-secret-{index}")).unwrap();
+        }
+        let entries = get_generator_history(&path).unwrap();
+        assert_eq!(entries.len(), 20);
+        assert_eq!(get_generator_history_value(&path, &key, entries[0].id).unwrap().as_str(), "generated-secret-24");
+        let raw = std::fs::read(&path).unwrap();
+        assert!(!raw.windows(b"generated-secret-24".len()).any(|w| w == b"generated-secret-24"));
+        assert!(add_generator_history(&path, &key, "username", "not allowed").is_err());
+        delete_generator_history(&path, entries[0].id).unwrap();
+        assert_eq!(get_generator_history(&path).unwrap().len(), 19);
+        clear_generator_history(&path).unwrap();
+        assert!(get_generator_history(&path).unwrap().is_empty());
+    }
+
+    #[test]
+    fn standalone_recovery_backup_restores_on_fresh_install_and_rejects_bad_password() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("source.sqlite3");
+        let destination = directory.path().join("restored.sqlite3");
+        let password = "standalone recovery test password";
+        let key = create(&source, password).unwrap();
+        let saved = add_record(&source, &key, "Recovery account".into(), "recovery-user".into(),
+            "recovery-secret".into(), "recovery.example".into(), "Login".into(), serde_json::json!({})).unwrap();
+        let backup = export_standalone_backup(&source, &key, password).unwrap();
+        assert!(backup.starts_with(RECOVERY_MAGIC));
+        assert!(!backup.windows(b"recovery-secret".len()).any(|w| w == b"recovery-secret"));
+        assert!(export_standalone_backup(&source, &key, "incorrect master password").is_err());
+        assert!(restore_standalone_backup(&destination, "incorrect master password", &backup).is_err());
+        assert!(!destination.exists());
+        let restored_key = restore_standalone_backup(&destination, password, &backup).unwrap();
+        assert_eq!(restored_key, key);
+        assert_eq!(unlock(&destination, password).unwrap(), key);
+        let restored = get_record(&destination, &restored_key, &saved.id).unwrap();
+        assert_eq!(restored.password.as_str(), "recovery-secret");
+        assert!(restore_standalone_backup(&destination, password, &backup).is_err());
+    }
 
     #[test]
     fn encrypted_backup_round_trip_restores_records_and_keeps_current_password() {
