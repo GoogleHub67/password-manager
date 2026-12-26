@@ -126,12 +126,12 @@
 
 ## 10. Backup and Migration
 
-- ❌ Encrypted backups and restoration
+- ⚠️ Versioned authenticated encrypted database backups and validated restoration are implemented; UI confirmation, file-size limits and independent security review remain relevant
 - ❌ Automatic backup scheduling
 - ❌ Bitwarden import/export
 - ❌ KeePass/KDBX import/export
 - ❌ CSV import/export
-- ❌ Migration and backup integrity validation
+- ⚠️ Backup authentication, vault-identity checks, SQLite integrity checks, and encrypted-record/history/clipboard validation are implemented; import formats and migration validation remain planned
 
 ## 11. Secrets Manager
 
@@ -238,7 +238,7 @@ PR #5 has been merged into `main`. Its typed-item corrections, human-centered UX
 
 ## Development Status
 
-This working branch contains the current main implementation plus persistent device-local security/appearance preferences and saved password/passphrase generator profiles. The vault remains local-first; these preference/profile records are not vault secrets and do not contain generated passwords.
+This working branch contains the current main implementation plus persistent device-local security/appearance preferences, saved password/passphrase generator profiles, and authenticated encrypted backup/restore. Backup restoration preserves the current master-password wrapper and validates the backup before replacing the database. The vault remains local-first; these preference/profile records are not vault secrets and do not contain generated passwords.
 
 The major remaining product areas are browser integration, encrypted backup and migration, optional sync and sharing, the separate Secrets Manager, small-team Admin Console, platform completion, and independent security review. The settings interface still needs expansion beyond the current security controls.
 
