@@ -1,7 +1,7 @@
 # MasterKey Development Roadmap
 
 **Legend**
-- ✅ Implemented in the current `main` branch.
+- ✅ Implemented in this working branch.
 - ❌ Planned or not yet implemented.
 - ⚠️ Basic implementation exists; additional validation, platform testing, or security review remains.
 
@@ -243,7 +243,7 @@ PR #5 has been merged into `main`. Its typed-item corrections, human-centered UX
 
 ## Development Status
 
-This working branch contains persistent device-local security/appearance preferences, saved generator profiles, encrypted generator history, user-defined encrypted item fields, authenticated encrypted same-vault snapshots, standalone password-encrypted recovery files, configurable clipboard-history retention, and guided password-health recommendations. Standalone recovery requires the original master password and restores only when no vault database exists at the destination. The vault remains local-first; these preference/profile records are not vault secrets and do not contain generated passwords.
+This working branch contains persistent device-local security/appearance preferences, saved generator profiles, encrypted generator history, user-defined encrypted item fields, configurable item-history and clipboard-history retention, bulk Trash restore/empty operations, guided password-health recommendations, plaintext Bitwarden JSON and common CSV import, and confirmed plaintext CSV export of active vault records. It also includes authenticated encrypted same-vault snapshots and standalone password-encrypted recovery files. Standalone recovery requires the original master password and restores only when no vault database exists at the destination. CSV exports are unencrypted and should be treated as sensitive migration files, not backups. The vault remains local-first; generator profiles store configuration only, never generated passwords.
 
 The major remaining product areas are KDBX import/export, a dedicated Secrets Manager workspace and rotation workflows, browser save/update prompts and broader autofill, optional sync and sharing, small-team Admin Console, platform completion, and independent security review. The settings interface still needs expansion beyond the current security controls.
 
