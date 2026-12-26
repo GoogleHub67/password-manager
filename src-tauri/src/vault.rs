@@ -1028,9 +1028,275 @@ pub fn clear_clipboard_history(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+
+const BACKUP_MAGIC: &[u8; 8] = b"MKBACKUP";
+const BACKUP_VERSION: u8 = 1;
+const BACKUP_IDENTITY_AAD: &[u8] = b"MasterKey backup identity v1";
+const BACKUP_IDENTITY: &[u8] = b"MasterKey vault identity confirmation v1";
+const BACKUP_DATA_AAD: &[u8] = b"MasterKey encrypted backup v1";
+const BACKUP_MAX_BYTES: usize = 128 * 1024 * 1024;
+const BACKUP_HEADER_LEN: usize = 8 + 1 + NONCE_LEN + 42 + NONCE_LEN;
+
+pub fn export_encrypted_backup(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<u8>, String> {
+    let connection = connect(path)?;
+    connection.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+        .map_err(|_| "Could not prepare the vault for backup".to_string())?;
+    drop(connection);
+
+    let database = Zeroizing::new(
+        std::fs::read(path).map_err(|_| "Could not read the vault database for backup".to_string())?
+    );
+    if database.is_empty() || database.len() > BACKUP_MAX_BYTES {
+        return Err("The vault is empty or exceeds the 128 MiB backup limit".into());
+    }
+
+    let mut identity_nonce = [0u8; NONCE_LEN];
+    let mut data_nonce = [0u8; NONCE_LEN];
+    OsRng.try_fill_bytes(&mut identity_nonce)
+        .map_err(|_| "Secure random generation failed".to_string())?;
+    OsRng.try_fill_bytes(&mut data_nonce)
+        .map_err(|_| "Secure random generation failed".to_string())?;
+
+    let identity = encrypt(key, &identity_nonce, BACKUP_IDENTITY, BACKUP_IDENTITY_AAD)?;
+    let ciphertext = encrypt(key, &data_nonce, &database, BACKUP_DATA_AAD)?;
+    let mut output = Vec::with_capacity(BACKUP_HEADER_LEN + ciphertext.len());
+    output.extend_from_slice(BACKUP_MAGIC);
+    output.push(BACKUP_VERSION);
+    output.extend_from_slice(&identity_nonce);
+    output.extend_from_slice(&identity);
+    output.extend_from_slice(&data_nonce);
+    output.extend_from_slice(&ciphertext);
+    Ok(output)
+}
+
+fn validate_backup_database(path: &Path, key: &[u8; KEY_LEN]) -> Result<(), String> {
+    let connection = connect(path)?;
+    let integrity: String = connection.query_row("PRAGMA quick_check", [], |row| row.get(0))
+        .map_err(|_| "The backup database failed its integrity check".to_string())?;
+    if integrity != "ok" {
+        return Err("The backup database is damaged and cannot be restored".into());
+    }
+    let (version, salt, wrap_nonce, wrapped): (i64, Vec<u8>, Vec<u8>, Vec<u8>) =
+        connection.query_row(
+            "SELECT format_version, kdf_salt, wrap_nonce, wrapped_vault_key FROM vault_meta WHERE id=1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        ).map_err(|_| "The backup does not contain valid MasterKey vault metadata".to_string())?;
+    if version != FORMAT_VERSION || salt.len() != SALT_LEN || wrap_nonce.len() != NONCE_LEN || wrapped.len() != KEY_LEN + 16 {
+        return Err("The backup uses an unsupported or damaged vault format".into());
+    }
+
+    {
+        let mut statement = connection.prepare("SELECT record_id, nonce, ciphertext FROM encrypted_records")
+            .map_err(|_| "The backup is missing its encrypted records table".to_string())?;
+        let rows = statement.query_map([], |row| Ok((
+            row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?, row.get::<_, Vec<u8>>(2)?
+        ))).map_err(|_| "Could not validate backup records".to_string())?;
+        for row in rows {
+            let (id, nonce, ciphertext) = row.map_err(|_| "A backup record could not be read".to_string())?;
+            let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &record_aad(&id))?);
+            let envelope: VaultEnvelope = serde_json::from_slice(&plaintext)
+                .map_err(|_| "A backup record has an invalid format".to_string())?;
+            if envelope.version != 1 || envelope.record.id != id {
+                return Err("A backup record failed its integrity checks".into());
+            }
+        }
+    }
+    {
+        let mut statement = connection.prepare("SELECT record_id, nonce, ciphertext FROM encrypted_item_history")
+            .map_err(|_| "The backup is missing its item history table".to_string())?;
+        let rows = statement.query_map([], |row| Ok((
+            row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?, row.get::<_, Vec<u8>>(2)?
+        ))).map_err(|_| "Could not validate backup history".to_string())?;
+        for row in rows {
+            let (id, nonce, ciphertext) = row.map_err(|_| "A backup history entry could not be read".to_string())?;
+            let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &record_aad(&id))?);
+            let envelope: VaultEnvelope = serde_json::from_slice(&plaintext)
+                .map_err(|_| "A backup history entry has an invalid format".to_string())?;
+            if envelope.version != 1 || envelope.record.id != id {
+                return Err("A backup history entry failed its integrity checks".into());
+            }
+        }
+    }
+    {
+        let mut statement = connection.prepare("SELECT clipboard_id, nonce, ciphertext FROM encrypted_clipboard_history")
+            .map_err(|_| "The backup is missing its clipboard history table".to_string())?;
+        let rows = statement.query_map([], |row| Ok((
+            row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?, row.get::<_, Vec<u8>>(2)?
+        ))).map_err(|_| "Could not validate backup clipboard history".to_string())?;
+        for row in rows {
+            let (id, nonce, ciphertext) = row.map_err(|_| "A backup clipboard entry could not be read".to_string())?;
+            let plaintext = Zeroizing::new(decrypt(key, &nonce, &ciphertext, &clipboard_aad(id))?);
+            std::str::from_utf8(&plaintext)
+                .map_err(|_| "A backup clipboard entry is not valid text".to_string())?;
+        }
+    }
+    Ok(())
+}
+
+pub fn restore_encrypted_backup(
+    path: &Path,
+    key: &[u8; KEY_LEN],
+    backup: &[u8],
+) -> Result<(), String> {
+    if backup.len() < BACKUP_HEADER_LEN + 16 || backup.len() > BACKUP_MAX_BYTES + BACKUP_HEADER_LEN + 16 {
+        return Err("The selected file is not a valid MasterKey backup".into());
+    }
+    if &backup[..8] != BACKUP_MAGIC || backup[8] != BACKUP_VERSION {
+        return Err("The backup format is unsupported or invalid".into());
+    }
+
+    let identity_nonce = &backup[9..9 + NONCE_LEN];
+    let identity_start = 9 + NONCE_LEN;
+    let identity_end = identity_start + 42;
+    let data_nonce_start = identity_end;
+    let data_nonce_end = data_nonce_start + NONCE_LEN;
+    let identity = Zeroizing::new(decrypt(
+        key,
+        identity_nonce,
+        &backup[identity_start..identity_end],
+        BACKUP_IDENTITY_AAD,
+    ).map_err(|_| "This backup belongs to a different vault or has been damaged".to_string())?);
+    if identity.as_slice() != BACKUP_IDENTITY {
+        return Err("This backup belongs to a different vault".into());
+    }
+    let database = Zeroizing::new(decrypt(
+        key,
+        &backup[data_nonce_start..data_nonce_end],
+        &backup[data_nonce_end..],
+        BACKUP_DATA_AAD,
+    ).map_err(|_| "The backup could not be authenticated and may be damaged".to_string())?);
+    if database.is_empty() || database.len() > BACKUP_MAX_BYTES {
+        return Err("The backup database exceeds the supported size".into());
+    }
+
+    let parent = path.parent().ok_or_else(|| "The vault database path is invalid".to_string())?;
+    let token = uuid::Uuid::new_v4().to_string();
+    let temporary = parent.join(format!(".masterkey-restore-{token}.tmp"));
+    let previous = parent.join(format!(".masterkey-previous-{token}.tmp"));
+
+    let result = (|| {
+        {
+            use std::io::Write;
+            let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temporary)
+                .map_err(|_| "Could not prepare a temporary restore file".to_string())?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                file.set_permissions(std::fs::Permissions::from_mode(0o600))
+                    .map_err(|_| "Could not restrict temporary restore permissions".to_string())?;
+            }
+            file.write_all(&database)
+                .map_err(|_| "Could not write the authenticated backup data".to_string())?;
+            file.sync_all().map_err(|_| "Could not safely flush the restore file".to_string())?;
+        }
+
+        validate_backup_database(&temporary, key)?;
+
+        // Keep the currently active master-password wrapper. Restoring an older
+        // backup must not silently roll the user's master password backwards.
+        let current = connect(path)?;
+        let metadata: (i64, Vec<u8>, Vec<u8>, Vec<u8>) = current.query_row(
+            "SELECT format_version, kdf_salt, wrap_nonce, wrapped_vault_key FROM vault_meta WHERE id=1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        ).map_err(|_| "The current vault metadata is unavailable".to_string())?;
+        drop(current);
+
+        {
+            let restored = connect(&temporary)?;
+            let changed = restored.execute(
+                "UPDATE vault_meta SET format_version=?1, kdf_salt=?2, wrap_nonce=?3, wrapped_vault_key=?4 WHERE id=1",
+                params![metadata.0, metadata.1, metadata.2, metadata.3],
+            ).map_err(|_| "Could not preserve the current master-password protection".to_string())?;
+            if changed != 1 {
+                return Err("The backup vault metadata could not be updated safely".into());
+            }
+        }
+        validate_backup_database(&temporary, key)?;
+
+        // Both files are in the same directory, so the final rename stays on
+        // one filesystem. Keep a rollback copy until the replacement succeeds.
+        std::fs::rename(path, &previous)
+            .map_err(|_| "Could not safely stage the current vault for restoration".to_string())?;
+        if let Err(_) = std::fs::rename(&temporary, path) {
+            let _ = std::fs::rename(&previous, path);
+            return Err("Could not install the restored vault. The original vault was preserved.".into());
+        }
+        let _ = std::fs::remove_file(&previous);
+        Ok(())
+    })();
+
+    if temporary.exists() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    if previous.exists() && !path.exists() {
+        let _ = std::fs::rename(&previous, path);
+    } else if previous.exists() {
+        let _ = std::fs::remove_file(&previous);
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn encrypted_backup_round_trip_restores_records_and_keeps_current_password() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let password = "backup test sufficiently long passphrase";
+        let key = create(&path, password).unwrap();
+        let saved = add_record(
+            &path, &key, "Backup account".into(), "backup-user".into(),
+            "backup-secret-value".into(), "backup.example".into(), "Login".into(),
+            serde_json::json!({"notes":"backup note"}),
+        ).unwrap();
+        add_clipboard_entry(&path, &key, "backup clipboard secret").unwrap();
+        let backup = export_encrypted_backup(&path, &key).unwrap();
+        assert!(backup.starts_with(BACKUP_MAGIC));
+        assert!(!backup.windows(b"backup-secret-value".len()).any(|w| w == b"backup-secret-value"));
+
+        update_record(
+            &path, &key, saved.id.clone(), "Changed".into(), "changed-user".into(),
+            "changed-secret".into(), "changed.example".into(), "Login".into(),
+            serde_json::json!({}),
+        ).unwrap();
+
+        restore_encrypted_backup(&path, &key, &backup).unwrap();
+        let restored = get_record(&path, &key, &saved.id).unwrap();
+        assert_eq!(restored.title, "Backup account");
+        assert_eq!(restored.password.as_str(), "backup-secret-value");
+        assert_eq!(get_clipboard_history(&path).unwrap().len(), 1);
+        assert_eq!(unlock(&path, password).unwrap(), key);
+    }
+
+    #[test]
+    fn encrypted_backup_rejects_wrong_vault_and_tampering_without_changing_data() {
+        let directory = tempfile::tempdir().unwrap();
+        let first = directory.path().join("first.sqlite3");
+        let second = directory.path().join("second.sqlite3");
+        let first_key = create(&first, "first backup test password").unwrap();
+        let second_key = create(&second, "second backup test password").unwrap();
+        add_record(
+            &first, &first_key, "First".into(), "user".into(), "secret".into(),
+            "first.example".into(), "Login".into(), serde_json::json!({}),
+        ).unwrap();
+        add_record(
+            &second, &second_key, "Keep me".into(), "user".into(), "safe".into(),
+            "second.example".into(), "Login".into(), serde_json::json!({}),
+        ).unwrap();
+        let backup = export_encrypted_backup(&first, &first_key).unwrap();
+        assert!(restore_encrypted_backup(&second, &second_key, &backup).is_err());
+        let mut tampered = backup.clone();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 0x80;
+        assert!(restore_encrypted_backup(&first, &first_key, &tampered).is_err());
+        assert_eq!(get_records(&second, &second_key).unwrap()[0].title, "Keep me");
+        assert_eq!(get_records(&first, &first_key).unwrap()[0].title, "First");
+    }
 
     #[test]
     fn clipboard_history_is_encrypted_and_metadata_only() {
