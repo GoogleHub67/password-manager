@@ -1,5 +1,5 @@
 mod commands;
-mod vault;
+pub mod vault;
 
 use commands::VaultSession;
 use commands::{
