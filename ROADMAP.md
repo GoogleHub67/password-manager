@@ -141,9 +141,9 @@
 ## 11. Secrets Manager
 
 - ⚠️ Developer Secret item type with project, environment, secret name/value, provider, rotation date and notes; values are encrypted inside the local vault record
-- ⚠️ Project/environment metadata can be organized and searched with existing vault folders, tags and filters
-- ⚠️ Dedicated Secrets Manager workspace filters Developer Secret items into a focused view and provides a direct New secret action; project/environment-specific grouping and metadata search remain planned
-- ❌ Dedicated Secrets Manager workspace and environment-specific views
+- ⚠️ Secrets Manager supports project and environment filters plus metadata search across project, environment, service/provider and secret name; only non-secret metadata is exposed in list summaries
+- ✅ Dedicated Secrets Manager workspace filters Developer Secret items into a focused view, provides a direct New secret action, and supports project/environment filtering
+- ❌ Dedicated project/environment dashboards with counts, grouped navigation and environment-specific overview panels
 - ❌ Secret versioning, expiration enforcement, and rotation workflows
 - ❌ Fine-grained secret access permissions
 - ❌ CLI and application/API integration
