@@ -169,7 +169,8 @@
 - ✅ Tauri 2 desktop foundation
 - ✅ TypeScript frontend
 - ✅ Basic navigation and category views
-- ✅ Dark and light appearance\n- ✅ Device-local appearance preference persists across app restarts
+- ✅ Dark and light appearance
+- ✅ Device-local appearance preference persists across app restarts
 - ✅ Platform-native font stack and improved typography
 - ✅ Improved spacing, readable controls, and visible keyboard focus states
 - ✅ Clearer interface copy and typed-item form corrections
