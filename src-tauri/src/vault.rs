@@ -986,6 +986,32 @@ pub fn restore_deleted_record(path: &Path, id: &str) -> Result<(), String> {
     }
     Ok(())
 }
+pub fn restore_all_trash(path: &Path) -> Result<usize, String> {
+    let mut connection = connect(path)?;
+    let transaction = connection.transaction().map_err(|_| "Could not begin Trash restore".to_string())?;
+    let count = transaction.execute("DELETE FROM deleted_records", [])
+        .map_err(|_| "Could not restore Trash items".to_string())?;
+    transaction.commit().map_err(|_| "Could not commit Trash restore".to_string())?;
+    Ok(count)
+}
+
+pub fn empty_trash(path: &Path) -> Result<usize, String> {
+    let mut connection = connect(path)?;
+    let transaction = connection.transaction().map_err(|_| "Could not begin Empty Trash".to_string())?;
+    transaction.execute(
+        "DELETE FROM encrypted_item_history WHERE record_id IN (SELECT record_id FROM deleted_records)",
+        [],
+    ).map_err(|_| "Could not delete trashed item history".to_string())?;
+    let count = transaction.execute(
+        "DELETE FROM encrypted_records WHERE record_id IN (SELECT record_id FROM deleted_records)",
+        [],
+    ).map_err(|_| "Could not permanently delete trashed items".to_string())?;
+    transaction.execute("DELETE FROM deleted_records", [])
+        .map_err(|_| "Could not clear Trash metadata".to_string())?;
+    transaction.commit().map_err(|_| "Could not commit Empty Trash".to_string())?;
+    Ok(count)
+}
+
 pub fn permanently_delete_record(path: &Path, id: &str) -> Result<(), String> {
     let mut c = connect(path)?;
     let tx = c
