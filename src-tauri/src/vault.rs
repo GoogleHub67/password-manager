@@ -1265,12 +1265,14 @@ mod tests {
             serde_json::json!({}),
         ).unwrap();
 
+        change_master_password(&path, &key, "updated backup test passphrase").unwrap();
         restore_encrypted_backup(&path, &key, &backup).unwrap();
         let restored = get_record(&path, &key, &saved.id).unwrap();
         assert_eq!(restored.title, "Backup account");
         assert_eq!(restored.password.as_str(), "backup-secret-value");
         assert_eq!(get_clipboard_history(&path).unwrap().len(), 1);
-        assert_eq!(unlock(&path, password).unwrap(), key);
+        assert!(unlock(&path, password).is_err());
+        assert_eq!(unlock(&path, "updated backup test passphrase").unwrap(), key);
     }
 
     #[test]
