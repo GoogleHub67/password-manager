@@ -136,7 +136,14 @@ fn connect(path: &Path) -> Result<Connection, String> {
             ciphertext BLOB NOT NULL
          );
          CREATE INDEX IF NOT EXISTS idx_clipboard_history_created
-         ON encrypted_clipboard_history(created_at DESC, clipboard_id DESC);"
+         ON encrypted_clipboard_history(created_at DESC, clipboard_id DESC);
+         CREATE TABLE IF NOT EXISTS clipboard_history_settings (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            retention_days INTEGER NOT NULL DEFAULT 7,
+            max_entries INTEGER NOT NULL DEFAULT 50
+         );
+         INSERT OR IGNORE INTO clipboard_history_settings (id, retention_days, max_entries)
+         VALUES (1, 7, 50);"
     ).map_err(|_| "Could not initialize encrypted item history".to_string())?;
     Ok(connection)
 }
@@ -900,9 +907,64 @@ pub struct ClipboardEntrySummary {
     pub created_at: i64,
 }
 
-const CLIPBOARD_HISTORY_LIMIT: i64 = 50;
-const CLIPBOARD_RETENTION_SECONDS: i64 = 7 * 24 * 60 * 60;
+const CLIPBOARD_DEFAULT_LIMIT: i64 = 50;
+const CLIPBOARD_DEFAULT_RETENTION_DAYS: i64 = 7;
+const CLIPBOARD_MAX_LIMIT: i64 = 200;
+const CLIPBOARD_MAX_RETENTION_DAYS: i64 = 90;
 const CLIPBOARD_MAX_BYTES: usize = 1024 * 1024;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardHistorySettings {
+    pub retention_days: i64,
+    pub max_entries: i64,
+}
+
+fn read_clipboard_settings(connection: &Connection) -> Result<ClipboardHistorySettings, String> {
+    connection.query_row(
+        "SELECT retention_days, max_entries FROM clipboard_history_settings WHERE id=1",
+        [],
+        |row| Ok(ClipboardHistorySettings { retention_days: row.get(0)?, max_entries: row.get(1)? }),
+    ).map_err(|_| "Could not read clipboard history settings".to_string())
+}
+
+pub fn get_clipboard_history_settings(path: &Path) -> Result<ClipboardHistorySettings, String> {
+    let connection = connect(path)?;
+    read_clipboard_settings(&connection)
+}
+
+pub fn set_clipboard_history_settings(
+    path: &Path,
+    retention_days: i64,
+    max_entries: i64,
+) -> Result<ClipboardHistorySettings, String> {
+    if ![1, 3, 7, 14, 30, 90].contains(&retention_days) {
+        return Err("Choose a clipboard retention period between 1 and 90 days".into());
+    }
+    if ![10, 25, 50, 100, 200].contains(&max_entries) {
+        return Err("Choose a clipboard history limit between 10 and 200 entries".into());
+    }
+    let mut connection = connect(path)?;
+    let transaction = connection.transaction()
+        .map_err(|_| "Could not begin clipboard settings update".to_string())?;
+    transaction.execute(
+        "UPDATE clipboard_history_settings SET retention_days=?1, max_entries=?2 WHERE id=1",
+        params![retention_days, max_entries],
+    ).map_err(|_| "Could not save clipboard history settings".to_string())?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| "System clock is invalid".to_string())?.as_secs() as i64;
+    transaction.execute(
+        "DELETE FROM encrypted_clipboard_history
+         WHERE created_at < ?1 OR clipboard_id IN (
+            SELECT clipboard_id FROM encrypted_clipboard_history
+            ORDER BY created_at DESC, clipboard_id DESC
+            LIMIT -1 OFFSET ?2
+         )",
+        params![now.saturating_sub(retention_days * 24 * 60 * 60), max_entries],
+    ).map_err(|_| "Could not apply clipboard history retention".to_string())?;
+    transaction.commit().map_err(|_| "Could not commit clipboard history settings".to_string())?;
+    Ok(ClipboardHistorySettings { retention_days, max_entries })
+}
 
 fn clipboard_aad(id: i64) -> Vec<u8> {
     format!("MasterKey encrypted clipboard v1:{id}").into_bytes()
@@ -944,6 +1006,7 @@ pub fn add_clipboard_entry(
             params![ciphertext, id],
         )
         .map_err(|_| "Could not encrypt clipboard history entry".to_string())?;
+    let settings = read_clipboard_settings(&transaction)?;
     transaction
         .execute(
             "DELETE FROM encrypted_clipboard_history
@@ -953,8 +1016,8 @@ pub fn add_clipboard_entry(
             LIMIT -1 OFFSET ?1
          ) OR created_at < ?2",
             params![
-                CLIPBOARD_HISTORY_LIMIT,
-                created_at.saturating_sub(CLIPBOARD_RETENTION_SECONDS)
+                settings.max_entries,
+                created_at.saturating_sub(settings.retention_days * 24 * 60 * 60)
             ],
         )
         .map_err(|_| "Could not prune clipboard history".to_string())?;
@@ -972,8 +1035,9 @@ pub fn get_clipboard_history(path: &Path) -> Result<Vec<ClipboardEntrySummary>, 
          ORDER BY created_at DESC, clipboard_id DESC LIMIT ?1",
         )
         .map_err(|_| "Could not read clipboard history".to_string())?;
+    let settings = read_clipboard_settings(&connection)?;
     let rows = statement
-        .query_map([CLIPBOARD_HISTORY_LIMIT], |row| {
+        .query_map([settings.max_entries], |row| {
             Ok(ClipboardEntrySummary {
                 id: row.get(0)?,
                 created_at: row.get(1)?,
@@ -1298,6 +1362,25 @@ mod tests {
         assert!(restore_encrypted_backup(&first, &first_key, &tampered).is_err());
         assert_eq!(get_records(&second, &second_key).unwrap()[0].title, "Keep me");
         assert_eq!(get_records(&first, &first_key).unwrap()[0].title, "First");
+    }
+
+    #[test]
+    fn clipboard_history_settings_are_persisted_validated_and_prune_existing_entries() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "clipboard settings test passphrase").unwrap();
+        for index in 0..12 {
+            add_clipboard_entry(&path, &key, &format!("entry-{index}")).unwrap();
+        }
+        let settings = set_clipboard_history_settings(&path, 14, 10).unwrap();
+        assert_eq!(settings.retention_days, 14);
+        assert_eq!(settings.max_entries, 10);
+        assert_eq!(get_clipboard_history(&path).unwrap().len(), 10);
+        assert_eq!(get_clipboard_history_settings(&path).unwrap().max_entries, 10);
+        assert!(set_clipboard_history_settings(&path, 2, 10).is_err());
+        assert!(set_clipboard_history_settings(&path, 7, 999).is_err());
+        add_clipboard_entry(&path, &key, "new-entry").unwrap();
+        assert_eq!(get_clipboard_history(&path).unwrap().len(), 10);
     }
 
     #[test]
