@@ -402,6 +402,11 @@ pub fn add_record(
         tags: record.tags,
         expires_at: record.expires_at,
         folder: record.folder,
+        project: None,
+        environment: None,
+        service: None,
+        secret_name: None,
+        extra_fields: serde_json::Value::Null,
     })
 }
 
@@ -790,6 +795,11 @@ pub fn update_record(
         tags: record.tags,
         expires_at: record.expires_at,
         folder: record.folder,
+        project: None,
+        environment: None,
+        service: None,
+        secret_name: None,
+        extra_fields: serde_json::Value::Null,
     })
 }
 
