@@ -15,7 +15,9 @@ fn database_path() -> Result<PathBuf, String> {
 fn origin(value: &str) -> Option<String> {
     let (scheme, rest) = value.trim().split_once("://").unwrap_or(("https", value.trim()));
     if scheme != "http" && scheme != "https" { return None; }
-    let authority = rest.split(['/', '?', '#']).next()?.trim().to_ascii_lowercase();
+    let mut authority = rest.split(['/', '?', '#']).next()?.trim().to_ascii_lowercase();
+    if scheme == "https" && authority.ends_with(":443") { authority.truncate(authority.len()-4); }
+    if scheme == "http" && authority.ends_with(":80") { authority.truncate(authority.len()-3); }
     if authority.is_empty() || authority.contains('@') || authority.chars().any(char::is_control) { return None; }
     Some(format!("{scheme}://{authority}"))
 }
