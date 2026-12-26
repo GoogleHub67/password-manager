@@ -53,6 +53,16 @@ These choices are an initial implementation, not an independent cryptographic ap
 
 Threat-model review, independent crypto review, key rotation, encrypted backups/recovery, secure-note authorization, clipboard controls, browser integration, sharing, synchronization, and full-database/metadata protection remain future milestones.
 
+## Browser extension trust boundary
+
+The experimental Chrome extension uses a separate Rust Native Messaging host. The host opens the same local SQLite vault, unlocks it with the master password entered in the extension popup, and holds the derived key only for the lifetime of the native messaging connection. It exposes metadata for exact-origin Login matches and returns one selected credential only after an explicit user action. The extension uses activeTab and injects its content helper only after selection; it never submits a form. The host must independently verify the saved record's exact scheme, host, and port before returning a password. The bridge is experimental and requires independent review before real credentials are used.
+
+## Developer secrets and migration
+
+Developer Secret items use the existing encrypted record envelope and vault key. Project, environment, provider, secret name/value, rotation date, and notes are encrypted together in the record. The current implementation does not yet provide independent environment ACLs, secret versions, automatic rotation, or a separate backend workspace.
+
+The import UI supports plaintext Bitwarden JSON exports and common CSV login exports. Imported records are individually encrypted by the Rust vault command as they are written. Import files are sensitive plaintext and should be handled accordingly. KDBX parsing, transactional batch import, and export formats remain future work.
+
 ## Optional components
 
 Python and Scala are optional and must be invoked only when a real feature requires them. Avoid a permanently running Python service or JVM on resource-constrained devices.
