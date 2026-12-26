@@ -39,40 +39,6 @@ pub struct VaultRecord {
     pub folder: String,
     #[serde(default)]
     pub extra_fields: serde_json::Value,
-    #[test]
-    fn csv_export_includes_active_secret_fields_and_excludes_trash_safely() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("vault.sqlite3");
-        let key = create(&path, "csv export test master password").unwrap();
-        let active = add_record(
-            &path, &key, "=Potential formula".into(), "csv-user".into(), "csv-secret-value".into(),
-            "https://example.test".into(), "Login".into(), serde_json::json!({
-                "tags": ["work", "migration"], "customSecret_apiToken": "custom-secret-value", "notes": "line one, line two"
-            })
-        ).unwrap();
-        let trashed = add_record(
-            &path, &key, "Trashed item".into(), "gone".into(), "trashed-secret".into(),
-            "https://trash.test".into(), "Login".into(), serde_json::json!({})
-        ).unwrap();
-        delete_record(&path, &trashed.id).unwrap();
-        let csv = export_records_csv(&path, &key).unwrap();
-        assert!(csv.starts_with("id,title,username,password,website,category,favorite,tags_json,expires_at,folder,extra_fields_json\\r\\n"));
-        assert!(csv.contains("\\'=Potential formula"));
-        assert!(csv.contains("csv-secret-value"));
-        assert!(csv.contains("custom-secret-value"));
-        assert!(csv.contains("line one, line two"));
-        assert!(csv.contains(&active.id));
-        assert!(!csv.contains("Trashed item"));
-        assert!(!csv.contains("trashed-secret"));
-    }
-
-    #[test]
-    fn csv_escape_quotes_cells_and_neutralizes_spreadsheet_formulas() {
-        assert_eq!(csv_escape("plain"), "\\"plain\\"");
-        assert_eq!(csv_escape("a,\\"b\\""), "\\"a,\\"\\"b\\"\\"");
-        assert_eq!(csv_escape("  =1+1"), "\\"'  =1+1\\"");
-        assert_eq!(csv_escape("@SUM(A1:A2)"), "\\"'@SUM(A1:A2)\\"");
-    }
 
 }
 
@@ -2171,4 +2137,39 @@ mod tests {
         );
         assert!(!hashes[0].1.contains("password"));
     }
+    #[test]
+    fn csv_export_includes_active_secret_fields_and_excludes_trash_safely() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vault.sqlite3");
+        let key = create(&path, "csv export test master password").unwrap();
+        let active = add_record(
+            &path, &key, "=Potential formula".into(), "csv-user".into(), "csv-secret-value".into(),
+            "https://example.test".into(), "Login".into(), serde_json::json!({
+                "tags": ["work", "migration"], "customSecret_apiToken": "custom-secret-value", "notes": "line one, line two"
+            })
+        ).unwrap();
+        let trashed = add_record(
+            &path, &key, "Trashed item".into(), "gone".into(), "trashed-secret".into(),
+            "https://trash.test".into(), "Login".into(), serde_json::json!({})
+        ).unwrap();
+        delete_record(&path, &trashed.id).unwrap();
+        let csv = export_records_csv(&path, &key).unwrap();
+        assert!(csv.starts_with("id,title,username,password,website,category,favorite,tags_json,expires_at,folder,extra_fields_json\\r\\n"));
+        assert!(csv.contains("\\'=Potential formula"));
+        assert!(csv.contains("csv-secret-value"));
+        assert!(csv.contains("custom-secret-value"));
+        assert!(csv.contains("line one, line two"));
+        assert!(csv.contains(&active.id));
+        assert!(!csv.contains("Trashed item"));
+        assert!(!csv.contains("trashed-secret"));
+    }
+
+    #[test]
+    fn csv_escape_quotes_cells_and_neutralizes_spreadsheet_formulas() {
+        assert_eq!(csv_escape("plain"), "\\"plain\\"");
+        assert_eq!(csv_escape("a,\\"b\\""), "\\"a,\\"\\"b\\"\\"");
+        assert_eq!(csv_escape("  =1+1"), "\\"'  =1+1\\"");
+        assert_eq!(csv_escape("@SUM(A1:A2)"), "\\"'@SUM(A1:A2)\\"");
+    }
+
 }
