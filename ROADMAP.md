@@ -48,7 +48,7 @@
 - ✅ Username generation
 - ✅ Password length and character-option controls
 - ✅ Saved generator profiles and presets (up to 20 device-local password/passphrase configurations)
-- ❌ Generator history
+- ⚠️ Encrypted generator history (up to 20 recent passwords/passphrases), with copy/delete/clear controls; generated secrets remain retrievable while the vault is unlocked
 
 ## 3. Authentication and Account Security
 
@@ -82,7 +82,7 @@
 - ✅ Password-health summary and issue navigation
 - ⚠️ Breached-password lookup using the Have I Been Pwned k-anonymity range approach
 - ❌ Password-age analysis
-- ❌ Security recommendations and guided remediation
+- ⚠️ Local password-health recommendations for short and reused passwords, with links to affected items; automatic password changes are intentionally not performed
 - ❌ Scheduled security audits
 
 ## 6. History and Recovery
@@ -126,7 +126,7 @@
 
 ## 10. Backup and Migration
 
-- ⚠️ Versioned authenticated encrypted same-vault snapshots and validated restoration are implemented; standalone recovery from a backup without the original database remains planned
+- ⚠️ Versioned authenticated encrypted same-vault snapshots plus standalone Argon2id/password-encrypted recovery files; recovery validates the decrypted vault and restores only to an empty destination
 - ❌ Automatic backup scheduling
 - ❌ Bitwarden import/export
 - ❌ KeePass/KDBX import/export
@@ -226,7 +226,7 @@
 - ❌ Complete user manual
 - ❌ Installation documentation for all platforms
 - ❌ Security whitepaper
-- ❌ Backup and recovery guide
+- ⚠️ Backup and recovery guide (standalone recovery workflow implemented; documentation still needed)
 - ❌ Privacy policy
 - ❌ Final release checklist
 - ❌ Production release
@@ -239,7 +239,7 @@ PR #5 has been merged into `main`. Its typed-item corrections, human-centered UX
 
 ## Development Status
 
-This working branch contains the current main implementation plus persistent device-local security/appearance preferences, saved password/passphrase generator profiles, authenticated encrypted same-vault snapshots, and configurable clipboard-history retention. Same-vault snapshot restoration preserves the current master-password wrapper and validates the backup before replacing the database; standalone disaster recovery from a backup file without the original database is not implemented yet. The vault remains local-first; these preference/profile records are not vault secrets and do not contain generated passwords.
+This working branch contains persistent device-local security/appearance preferences, saved generator profiles, encrypted generator history, authenticated encrypted same-vault snapshots, standalone password-encrypted recovery files, configurable clipboard-history retention, and guided password-health recommendations. Standalone recovery requires the original master password and restores only when no vault database exists at the destination. The vault remains local-first; these preference/profile records are not vault secrets and do not contain generated passwords.
 
 The major remaining product areas are browser integration, encrypted backup and migration, optional sync and sharing, the separate Secrets Manager, small-team Admin Console, platform completion, and independent security review. The settings interface still needs expansion beyond the current security controls.
 
