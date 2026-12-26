@@ -2167,7 +2167,7 @@ mod tests {
     #[test]
     fn csv_escape_quotes_cells_and_neutralizes_spreadsheet_formulas() {
         assert_eq!(csv_escape("plain"), r#""plain""#);
-        assert_eq!(csv_escape("a,\\"b\\""), "\\"a,\\"\\"b\\"\\"");
+        assert_eq!(csv_escape("a,\"b\""), r#""a,""b""""#);
         assert_eq!(csv_escape("  =1+1"), r#"'  =1+1""#);
         assert_eq!(csv_escape("@SUM(A1:A2)"), r#"'@SUM(A1:A2)""#);
     }
