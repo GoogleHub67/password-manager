@@ -108,13 +108,14 @@
 
 ## 8. Browser Integration
 
-- ❌ Browser extension
-- ❌ Browser vault unlocking
-- ❌ Username and password autofill
+- ⚠️ Experimental Chrome Manifest V3 extension with native messaging to the local vault
+- ⚠️ Native host unlocks the local vault in its own process and drops the in-memory key when the browser connection closes
+- ⚠️ User-initiated login autofill with exact scheme/host/port matching; form submission is never automatic
 - ❌ Payment-card and identity autofill
 - ❌ Save and update credentials
-- ❌ Domain matching and phishing protection
-- ❌ Secure extension-to-desktop communication
+- ⚠️ Exact-origin matching is implemented; broader phishing protection and iframe handling remain outstanding
+- ⚠️ Windows Chrome native-host registration script and setup documentation; Linux registration and Edge testing remain outstanding
+- ❌ Independent browser-bridge security review and runtime verification
 
 ## 9. Sync and Sharing
 
@@ -128,17 +129,17 @@
 
 - ⚠️ Versioned authenticated encrypted same-vault snapshots plus standalone Argon2id/password-encrypted recovery files; recovery validates the decrypted vault and restores only to an empty destination
 - ❌ Automatic backup scheduling
-- ❌ Bitwarden import/export
+- ⚠️ Import plaintext Bitwarden JSON exports and common CSV login exports into the encrypted vault; source files are not retained by the app
 - ❌ KeePass/KDBX import/export
-- ❌ CSV import/export
+- ❌ Export to Bitwarden JSON or CSV
 - ⚠️ Backup authentication, vault-identity checks, SQLite integrity checks, and encrypted-record/history/clipboard validation are implemented; import formats and migration validation remain planned
 
 ## 11. Secrets Manager
 
-- ❌ Separate developer Secrets Manager workspace
-- ❌ Projects and environment-scoped secrets
-- ❌ API keys, tokens, and environment-variable management
-- ❌ Secret versioning, expiration, and rotation workflows
+- ⚠️ Developer Secret item type with project, environment, secret name/value, provider, rotation date and notes; values are encrypted inside the local vault record
+- ⚠️ Project/environment metadata can be organized and searched with existing vault folders, tags and filters
+- ❌ Dedicated Secrets Manager workspace and environment-specific views
+- ❌ Secret versioning, expiration enforcement, and rotation workflows
 - ❌ Fine-grained secret access permissions
 - ❌ CLI and application/API integration
 - ❌ Optional team sharing for secrets
@@ -241,6 +242,6 @@ PR #5 has been merged into `main`. Its typed-item corrections, human-centered UX
 
 This working branch contains persistent device-local security/appearance preferences, saved generator profiles, encrypted generator history, user-defined encrypted item fields, authenticated encrypted same-vault snapshots, standalone password-encrypted recovery files, configurable clipboard-history retention, and guided password-health recommendations. Standalone recovery requires the original master password and restores only when no vault database exists at the destination. The vault remains local-first; these preference/profile records are not vault secrets and do not contain generated passwords.
 
-The major remaining product areas are browser integration, encrypted backup and migration, optional sync and sharing, the separate Secrets Manager, small-team Admin Console, platform completion, and independent security review. The settings interface still needs expansion beyond the current security controls.
+The major remaining product areas are KDBX import/export, a dedicated Secrets Manager workspace and rotation workflows, browser save/update prompts and broader autofill, optional sync and sharing, small-team Admin Console, platform completion, and independent security review. The settings interface still needs expansion beyond the current security controls.
 
 **Do not store real credentials in this development build.**
