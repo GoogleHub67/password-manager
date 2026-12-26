@@ -697,6 +697,20 @@ pub fn restore_deleted_record(
     vault::restore_deleted_record(&u.database_path, &record_id)
 }
 #[tauri::command]
+pub fn restore_all_trash(session: State<'_, VaultSession>) -> Result<usize, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::restore_all_trash(&unlocked.database_path)
+}
+
+#[tauri::command]
+pub fn empty_trash(session: State<'_, VaultSession>) -> Result<usize, String> {
+    let guard = session.unlocked.lock().map_err(|_| "Vault session is unavailable".to_string())?;
+    let unlocked = guard.as_ref().ok_or_else(|| "Unlock the vault first".to_string())?;
+    vault::empty_trash(&unlocked.database_path)
+}
+
+#[tauri::command]
 pub fn permanently_delete_record(
     session: State<'_, VaultSession>,
     record_id: String,
