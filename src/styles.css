@@ -183,7 +183,7 @@ h1, h2, h3, .brand strong { font-family: Inter, "Segoe UI Variable", "Segoe UI",
 .secret-dashboard-stats small,.secret-dashboard-note{font-size:11px;color:var(--muted)}
 .secret-dashboard-stats strong{font-size:22px;font-variant-numeric:tabular-nums}
 .secret-dashboard-stats .rotation-overdue strong{color:var(--danger)}
-.secret-dashboard-stats .rotation-due-soon strong{color:var(--warning)}
+.secret-dashboard-stats .rotation-due-soon strong{color:var(--accent)}
 .secret-dashboard-groups{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(180px,1fr);gap:18px}
 .secret-dashboard-groups h2{margin:0 0 10px;font-size:13px}
 .secret-project-list{display:grid;gap:9px}
