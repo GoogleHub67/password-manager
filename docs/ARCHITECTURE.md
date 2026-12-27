@@ -53,6 +53,22 @@ These choices are an initial implementation, not an independent cryptographic ap
 
 Threat-model review, independent crypto review, key rotation, encrypted backups/recovery, secure-note authorization, clipboard controls, browser integration, sharing, synchronization, and full-database/metadata protection remain future milestones.
 
+## Browser extension trust boundary
+
+The experimental Chrome extension uses a separate Rust Native Messaging host. The host opens the same local SQLite vault, unlocks it with the master password entered in the extension popup, and holds the derived key only for the lifetime of the native messaging connection. It exposes metadata for exact-origin Login matches and returns one selected credential only after an explicit user action. The extension uses activeTab and injects its content helper only after selection; it never submits a form. The host must independently verify the saved record's exact scheme, host, and port before returning a password. The bridge is experimental and requires independent review before real credentials are used.
+
+## Item history retention and Trash operations
+
+Item version history remains encrypted with the same per-record authenticated-encryption context as the current record. Device-local SQLite settings control age-based retention and the maximum number of versions per item. The Rust layer applies pruning in the same transaction as item updates/restores and when settings change. A zero-day retention setting means no age-based expiry; the per-item version cap still applies.
+
+Trash restore-all removes deleted markers in one transaction. Empty Trash deletes encrypted history rows, encrypted records, and deleted markers in one transaction. These operations are irreversible when Empty Trash succeeds. SQLite secure-delete is enabled, but storage-level forensic erasure cannot be guaranteed on SSDs, snapshots, filesystem journals, or old backups.
+
+## Developer secrets and migration
+
+Developer Secret items use the existing encrypted record envelope and vault key. Project, environment, provider, secret name/value, rotation date, and notes are encrypted together in the record. The current implementation does not yet provide independent environment ACLs, secret versions, automatic rotation, or a separate backend workspace.
+
+The import UI supports plaintext Bitwarden JSON exports and common CSV login exports. Imported records are individually encrypted by the Rust vault command as they are written. Import files are sensitive plaintext and should be handled accordingly. KDBX parsing, transactional batch import, and export formats remain future work.
+
 ## Optional components
 
 Python and Scala are optional and must be invoked only when a real feature requires them. Avoid a permanently running Python service or JVM on resource-constrained devices.
