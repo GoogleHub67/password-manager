@@ -78,6 +78,8 @@ pub struct VaultRecordSummary {
     pub service: Option<String>,
     #[serde(default)]
     pub secret_name: Option<String>,
+    #[serde(default)]
+    pub rotation_date: Option<String>,
     #[serde(default, skip_serializing)]
     extra_fields: serde_json::Value,
 }
@@ -406,6 +408,7 @@ pub fn add_record(
         environment: None,
         service: None,
         secret_name: None,
+        rotation_date: None,
         extra_fields: serde_json::Value::Null,
     })
 }
@@ -498,6 +501,7 @@ pub fn get_records(path: &Path, key: &[u8; KEY_LEN]) -> Result<Vec<VaultRecordSu
             summary.environment = read_text("environment");
             summary.service = read_text("service");
             summary.secret_name = read_text("secretName");
+            summary.rotation_date = read_text("rotationDate");
         }
         records.push(summary);
     }
@@ -799,6 +803,7 @@ pub fn update_record(
         environment: None,
         service: None,
         secret_name: None,
+        rotation_date: None,
         extra_fields: serde_json::Value::Null,
     })
 }
