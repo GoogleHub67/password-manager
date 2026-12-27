@@ -143,8 +143,9 @@
 - ⚠️ Developer Secret item type with project, environment, secret name/value, provider, rotation date and notes; values are encrypted inside the local vault record
 - ⚠️ Secrets Manager supports project and environment filters plus metadata search across project, environment, service/provider and secret name; only non-secret metadata is exposed in list summaries
 - ✅ Dedicated Secrets Manager workspace filters Developer Secret items into a focused view, provides a direct New secret action, and supports project/environment filtering
-- ❌ Dedicated project/environment dashboards with counts, grouped navigation and environment-specific overview panels
-- ❌ Secret versioning, expiration enforcement, and rotation workflows
+- ⚠️ Project/environment dashboards with per-project and per-environment counts, grouped navigation, and rotation overview metrics; unassigned-project grouping and richer dashboard controls remain planned
+- ⚠️ Secret version history uses the encrypted item-history store and supports restoring prior encrypted record versions; dedicated labels and version annotations remain planned
+- ⚠️ Rotation tracking with overdue/due-soon indicators and a manual Mark rotated workflow that records the next rotation date; automatic rotation and expiration enforcement remain planned
 - ❌ Fine-grained secret access permissions
 - ❌ CLI and application/API integration
 - ❌ Optional team sharing for secrets
@@ -247,6 +248,6 @@ PR #5 has been merged into `main`. Its typed-item corrections, human-centered UX
 
 This working branch contains persistent device-local security/appearance preferences, saved generator profiles, encrypted generator history, user-defined encrypted item fields, configurable item-history and clipboard-history retention, configurable clipboard auto-clear for MasterKey copy actions, bulk Trash restore/empty operations, guided password-health recommendations, plaintext Bitwarden JSON and common CSV import, and confirmed plaintext CSV export of active vault records. It also includes authenticated encrypted same-vault snapshots and standalone password-encrypted recovery files. Standalone recovery requires the original master password and restores only when no vault database exists at the destination. CSV exports are unencrypted and should be treated as sensitive migration files, not backups. The vault remains local-first; generator profiles store configuration only, never generated passwords, and can be transferred between installations using validated JSON exports.
 
-The major remaining product areas are KDBX import/export, richer Secrets Manager project/environment grouping, metadata search and rotation workflows, browser save/update prompts and broader autofill, optional sync and sharing, small-team Admin Console, platform completion, and independent security review. The settings interface still needs expansion beyond the current security controls.
+The major remaining product areas are KDBX import/export, richer Secrets Manager dashboards and automated rotation, browser save/update prompts and broader autofill, optional sync and sharing, small-team Admin Console, platform completion, and independent security review. The settings interface still needs expansion beyond the current security controls.
 
 **Do not store real credentials in this development build.**
